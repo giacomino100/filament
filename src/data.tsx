@@ -11,6 +11,7 @@ import seed from './seed/seed.json'
 
 interface Data {
   loading: boolean
+  error: string
   filaments: Filament[]
   products: Product[]
   orders: Order[]
@@ -26,16 +27,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[] | null>(null)
   const [orders, setOrders] = useState<Order[] | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  const [error, setError] = useState('')
 
   useEffect(() => {
+    const fail = (what: string) => (e: Error & { code?: string }) => {
+      console.error(`Lettura ${what} fallita`, e)
+      setError(`Impossibile leggere "${what}": ${e.code ?? ''} ${e.message}`)
+    }
     const unsubs = [
       onSnapshot(query(collection(db, 'filaments'), orderBy('name')), (s) =>
-        setFilaments(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Filament))),
+        setFilaments(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Filament)), fail('filaments')),
       onSnapshot(query(collection(db, 'products'), orderBy('name')), (s) =>
-        setProducts(s.docs.map((d) => ({ photos: [], filamentIds: [], notes: '', active: true, id: d.id, ...d.data() }) as unknown as Product))),
+        setProducts(s.docs.map((d) => ({ photos: [], filamentIds: [], notes: '', active: true, id: d.id, ...d.data() }) as unknown as Product)), fail('products')),
       onSnapshot(query(collection(db, 'orders'), orderBy('date', 'desc')), (s) =>
-        setOrders(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Order))),
-      onSnapshot(doc(db, 'settings', 'app'), (s) => setSettings({ ...DEFAULT_SETTINGS, ...(s.data() as Partial<Settings>) })),
+        setOrders(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Order)), fail('orders')),
+      onSnapshot(doc(db, 'settings', 'app'), (s) => setSettings({ ...DEFAULT_SETTINGS, ...(s.data() as Partial<Settings>) }), fail('settings')),
     ]
     return () => unsubs.forEach((u) => u())
   }, [])
@@ -45,6 +51,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const p = products ?? []
     return {
       loading: !filaments || !products || !orders,
+      error,
       filaments: f,
       products: p,
       orders: orders ?? [],
@@ -52,7 +59,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       filamentById: new Map(f.map((x) => [x.id, x])),
       productById: new Map(p.map((x) => [x.id, x])),
     }
-  }, [filaments, products, orders, settings])
+  }, [filaments, products, orders, settings, error])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

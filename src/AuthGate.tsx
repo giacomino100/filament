@@ -33,8 +33,12 @@ export function AuthGate({ children }: { children: (user: User) => ReactNode }) 
     setAccess('loading')
     return onSnapshot(
       accessRef,
+      { includeMetadataChanges: true },
       (s) => {
-        if (!s.exists()) return setAccess('missing')
+        // Aspetta che il server abbia confermato le modifiche all'elenco membri:
+        // le regole di sicurezza lato server leggono quella versione.
+        if (s.metadata.hasPendingWrites) return
+        if (!s.exists()) return setAccess(s.metadata.fromCache ? 'loading' : 'missing')
         const emails: string[] = s.data().emails ?? []
         setAccess(emails.includes((user.email ?? '').toLowerCase()) ? 'member' : 'denied')
       },

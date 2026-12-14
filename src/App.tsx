@@ -29,7 +29,7 @@ function QueueBadge() {
 }
 
 function Shell({ user }: { user: User }) {
-  const { loading } = useData()
+  const { loading, error } = useData()
   return (
     <div className="flex min-h-full">
       <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-stone-200 bg-white px-3 py-5 md:flex">
@@ -62,7 +62,14 @@ function Shell({ user }: { user: User }) {
       </aside>
 
       <main className="min-w-0 flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-10 lg:px-8">
-        {loading ? (
+        {error ? (
+          <div className="mx-auto mt-16 max-w-lg rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+            <div className="mb-1 font-semibold">Errore di connessione al database</div>
+            <p className="break-words font-mono text-xs">{error}</p>
+            <p className="mt-3 text-xs text-red-700">Account: {user.email}</p>
+            <button className="mt-4 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium text-white" onClick={() => location.reload()}>Riprova</button>
+          </div>
+        ) : loading ? (
           <div className="py-20 text-center text-sm text-stone-500">Caricamento dati…</div>
         ) : (
           <Routes>
