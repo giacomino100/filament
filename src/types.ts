@@ -15,8 +15,11 @@ export interface Filament {
 }
 
 export interface Photo {
+  /** URL https (Storage) oppure riferimento a Firestore: "fsb:<id>" (byte) / "fs:<id>" (vecchio base64) */
   url: string
   path: string
+  /** Miniatura JPEG piccola (data URL) salvata nella scheda prodotto, per liste veloci */
+  thumb?: string
 }
 
 export interface Product {

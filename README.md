@@ -33,8 +33,8 @@ prezzi dei filamenti in futuro non altera i guadagni passati.
 
 ## Tecnologie
 
-React + TypeScript + Vite + Tailwind, Firebase (Auth con Google, Firestore con cache offline,
-Storage per le foto, Hosting).
+React + TypeScript + Vite + Tailwind, Firebase (Auth con Google, Firestore con cache offline anche per le foto,
+Hosting).
 
 ### Dati in Firestore
 
@@ -45,7 +45,7 @@ Storage per le foto, Hosting).
 | `orders` | `date, customer, items[], status, paid, notes, total, cost` |
 | `settings/app` | parametri di costo, chi stampa, soglia scorta bassa |
 | `config/access` | `emails[]`: account autorizzati |
-| `productPhotos` | foto salvate in Firestore se Storage non è attivo (vedi sotto) |
+| `productPhotos` | foto dei prodotti: JPEG compresso salvato come byte (`data: Bytes`) |
 
 ## Accesso e sicurezza
 
@@ -59,9 +59,18 @@ Al primo avvio vai in *Impostazioni → Importa dal foglio Excel* per caricare i
 ## Configurazione Firebase ancora da completare nella console
 
 1. **Accesso con Google**: Console → Authentication → *Get started* → Sign-in method → Google → Abilita.
-2. **Storage per le foto** (consigliato): Console → Storage → *Get started*. Richiede il piano Blaze.
-   Finché Storage non è attivo, le foto vengono compresse e salvate in Firestore: funziona, ma con
-   foto più piccole. Attivato Storage, le nuove foto andranno lì senza cambiare nulla nel codice.
+
+### Foto gratis, senza Cloud Storage
+
+Le foto non richiedono il piano Blaze: vengono salvate in Firestore, che sul piano gratuito (Spark)
+offre 1 GiB di spazio, 50.000 letture e 20.000 scritture al giorno.
+
+- La **foto intera** viene compressa nel browser (fino a 1600 px, JPEG) e salvata come **byte**
+  (tipo `Bytes`, senza l'ingombro del base64) in `productPhotos/{id}`, al massimo ~900 KB.
+  Si scarica solo quando la apri.
+- Una **miniatura** di ~20–30 KB è salvata dentro la scheda del prodotto, così il catalogo si
+  carica senza letture in più.
+- Massimo 20 foto per prodotto. Con foto da ~250 KB, 1 GiB basta per circa 4.000 foto.
 
 ## Sviluppo
 

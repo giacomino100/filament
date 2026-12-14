@@ -8,6 +8,9 @@ import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmen
 
 type Sort = 'name' | 'margin' | 'sold'
 
+/** Le miniature stanno nella scheda prodotto (limite Firestore 1 MiB per documento) */
+const MAX_PHOTOS = 20
+
 export default function Products() {
   const { products, filamentById, settings, orders } = useData()
   const [q, setQ] = useState('')
@@ -120,7 +123,7 @@ function PhotoViewer({ photos, i, onClose }: { photos: Photo[]; i: number; onClo
   const [idx, setIdx] = useState(i)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4" onClick={onClose}>
-      <PhotoImg photo={photos[idx]} className="max-h-full max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
+      <PhotoImg full key={photos[idx].path} photo={photos[idx]} className="max-h-full max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
       {photos.length > 1 && (
         <>
           <button className="absolute left-4 top-1/2 rounded-full bg-white/20 px-3 py-2 text-2xl text-white" onClick={(e) => { e.stopPropagation(); setIdx((idx - 1 + photos.length) % photos.length) }}>‹</button>
@@ -145,6 +148,7 @@ function ProductForm({ initial, isNew, onClose }: { initial: Product; isNew: boo
 
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return
+    if (p.photos.length + files.length > MAX_PHOTOS) return setError(`Massimo ${MAX_PHOTOS} foto per prodotto`)
     setError('')
     setUploading((n) => n + files.length)
     await Promise.all([...files].map(async (f) => {
@@ -253,7 +257,7 @@ function ProductForm({ initial, isNew, onClose }: { initial: Product; isNew: boo
               </button>
             </div>
             <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
-            <p className="mt-1 text-xs text-stone-500">Le foto vengono ridimensionate automaticamente prima del caricamento.</p>
+            <p className="mt-1 text-xs text-stone-500">Le foto vengono compresse e salvate gratis nel database (più una miniatura per le liste).</p>
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
