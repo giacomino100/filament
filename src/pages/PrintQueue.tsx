@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { setItemsPrinted, useData } from '../data'
+import { useData } from '../data'
+import { usePrintConfirm } from '../components/usePrintConfirm'
 import { isOpen } from '../lib/calc'
 import { fmtDate, fmtGrams, fmtMinutes } from '../lib/format'
 import type { Filament, Order } from '../types'
@@ -36,6 +37,7 @@ interface Group {
 export default function PrintQueue() {
   const { orders, filamentById, settings } = useData()
   const [maker, setMaker] = useState(settings.makers[0] ?? '')
+  const markPrinted = usePrintConfirm()
   const [busy, setBusy] = useState<string | null>(null)
 
   const groups = useMemo(() => {
@@ -78,7 +80,7 @@ export default function PrintQueue() {
 
   const mark = async (key: string, targets: Batch['targets']) => {
     setBusy(key)
-    try { await setItemsPrinted(targets, true, maker) } finally { setBusy(null) }
+    try { await markPrinted(targets, true, maker) } finally { setBusy(null) }
   }
 
   return (

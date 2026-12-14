@@ -1,0 +1,54 @@
+import { setItemsPrinted } from '../data'
+import { fmtGrams } from '../lib/format'
+import type { Order } from '../types'
+import { useConfirm } from './confirm'
+
+type Target = { order: Order; index: number }
+
+/**
+ * Chiede conferma prima di segnare articoli come stampati (o di annullarlo),
+ * mostrando cosa cambia e quanto filamento viene scalato dal magazzino.
+ */
+export function usePrintConfirm() {
+  const confirm = useConfirm()
+
+  return async (targets: Target[], printed: boolean, maker?: string) => {
+    const items = targets
+      .map(({ order, index }) => ({ order, it: order.items[index] }))
+      .filter(({ it }) => it && it.printed !== printed)
+    if (!items.length) return false
+
+    const grams = items.reduce((a, { it }) => a + it.grams * it.qty, 0)
+    const pieces = items.reduce((a, { it }) => a + it.qty, 0)
+
+    const ok = await confirm({
+      title: printed ? 'Sei sicuro? Segna come stampato' : 'Sei sicuro? Rimetti da stampare',
+      confirmLabel: printed ? `Sì, stampato${pieces > 1 ? ` (${pieces} pz)` : ''}` : 'Sì, rimetti da stampare',
+      body: (
+        <>
+          <ul className="mb-3 divide-y divide-stone-100 rounded-lg border border-stone-200">
+            {items.map(({ order, it }, k) => (
+              <li key={k} className="flex justify-between gap-3 px-3 py-2">
+                <span>
+                  <b className="tabular">{it.qty}×</b> {it.name}{it.format && it.format !== 'Unico' ? ` ${it.format}` : ''}
+                  <span className="text-stone-500"> · {it.color}</span>
+                </span>
+                <span className="truncate text-xs text-stone-500">{order.customer}</span>
+              </li>
+            ))}
+          </ul>
+          {printed ? (
+            <p>
+              Verranno scalati <b>{fmtGrams(grams)}</b> di filamento dal magazzino
+              {maker ? <> e la stampa sarà assegnata a <b>{maker}</b></> : null}.
+            </p>
+          ) : (
+            <p><b>{fmtGrams(grams)}</b> di filamento verranno riaggiunti al magazzino.</p>
+          )}
+        </>
+      ),
+    })
+    if (ok) await setItemsPrinted(targets, printed, maker)
+    return ok
+  }
+}

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Timestamp } from 'firebase/firestore'
 import { useSearchParams } from 'react-router-dom'
-import { deleteOrder, saveOrder, setItemsPrinted, updateOrder, useData } from '../data'
+import { deleteOrder, saveOrder, updateOrder, useData } from '../data'
+import { usePrintConfirm } from '../components/usePrintConfirm'
 import { isOpen, itemTotal, orderTotals, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
 import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatus } from '../types'
@@ -65,6 +66,7 @@ export default function Orders() {
 function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expanded: boolean; onToggle: () => void; onEdit: () => void }) {
   const { filamentById, settings } = useData()
   const [maker, setMaker] = useState(settings.makers[0] ?? '')
+  const markPrinted = usePrintConfirm()
   const rem = remainingPrint(o)
   const profit = o.total - o.cost
   const pieces = o.items.reduce((a, i) => a + i.qty, 0)
@@ -106,7 +108,7 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
                     <td className="py-2 text-right tabular">{fmtEur(itemTotal(i))}</td>
                     <td className="py-2 text-right">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs">
-                        <input type="checkbox" checked={i.printed} onChange={(e) => setItemsPrinted([{ order: o, index: idx }], e.target.checked, maker)} />
+                        <input type="checkbox" checked={i.printed} onChange={(e) => markPrinted([{ order: o, index: idx }], e.target.checked, maker)} />
                         {i.printed ? `Stampato${i.printedBy ? ` · ${i.printedBy}` : ''}` : 'Da stampare'}
                       </label>
                     </td>
@@ -130,7 +132,7 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
               </select>
             )}
             {o.items.some((i) => !i.printed) && (
-              <Button variant="secondary" size="sm" onClick={() => setItemsPrinted(o.items.map((_, index) => ({ order: o, index })), true, maker)}>Segna tutto stampato</Button>
+              <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), true, maker)}>Segna tutto stampato</Button>
             )}
             <Button variant="secondary" size="sm" onClick={() => updateOrder(o.id, { paid: !o.paid })}>{o.paid ? 'Segna non pagato' : '€ Segna pagato'}</Button>
             {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}

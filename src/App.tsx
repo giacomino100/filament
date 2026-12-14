@@ -3,6 +3,7 @@ import { signOut, type User } from 'firebase/auth'
 import { auth } from './firebase'
 import { AuthGate } from './AuthGate'
 import { DataProvider, useData } from './data'
+import { ConfirmProvider } from './components/confirm'
 import Dashboard from './pages/Dashboard'
 import Orders from './pages/Orders'
 import PrintQueue from './pages/PrintQueue'
@@ -110,7 +111,9 @@ export default function App() {
     <AuthGate>
       {(user) => (
         <DataProvider>
-          <Shell user={user} />
+          <ConfirmProvider>
+            <Shell user={user} />
+          </ConfirmProvider>
         </DataProvider>
       )}
     </AuthGate>
