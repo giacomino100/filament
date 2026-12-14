@@ -1,0 +1,19 @@
+rules_version = '2';
+// Foto dei prodotti: solo i membri del team (stesso elenco di Firestore config/access).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isMember() {
+      return request.auth != null && request.auth.token.email != null
+        && request.auth.token.email.lower()
+           in firestore.get(/databases/(default)/documents/config/access).data.emails;
+    }
+    match /products/{productId}/{fileName} {
+      allow read: if isMember();
+      allow write: if isMember()
+        && (request.resource == null
+            || (request.resource.size < 8 * 1024 * 1024
+                && request.resource.contentType.matches('image/.*')));
+      allow delete: if isMember();
+    }
+  }
+}

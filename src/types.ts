@@ -1,0 +1,97 @@
+import type { Timestamp } from 'firebase/firestore'
+
+export interface Filament {
+  id: string
+  name: string
+  /** Prezzo pagato per una bobina (€) */
+  spoolCost: number
+  /** Peso netto della bobina (g) */
+  spoolWeightG: number
+  /** Grammi ancora disponibili in magazzino */
+  stockG: number
+  /** Colore per i badge (facoltativo) */
+  hex?: string
+  notes?: string
+}
+
+export interface Photo {
+  url: string
+  path: string
+}
+
+export interface Product {
+  id: string
+  name: string
+  format: string
+  grams: number
+  printMinutes: number
+  packagingCost: number
+  /** Prezzo di vendita (con confezione) */
+  price: number
+  /** Colori/filamenti in cui viene stampato */
+  filamentIds: string[]
+  photos: Photo[]
+  notes: string
+  active: boolean
+  /** Codici del vecchio foglio Excel → filamento */
+  legacyCodes?: Record<string, string>
+}
+
+export type OrderStatus = 'da_stampare' | 'in_stampa' | 'pronto' | 'consegnato' | 'annullato'
+
+export interface OrderItem {
+  productId: string
+  name: string
+  format: string
+  filamentId: string
+  color: string
+  qty: number
+  unitPrice: number
+  packaging: boolean
+  grams: number
+  printMinutes: number
+  /** Costo unitario calcolato al momento dell'ordine */
+  unitCost: number
+  printed: boolean
+  printedBy?: string
+}
+
+export interface Order {
+  id: string
+  date: Timestamp
+  customer: string
+  items: OrderItem[]
+  status: OrderStatus
+  paid: boolean
+  notes: string
+  total: number
+  cost: number
+  createdAt?: Timestamp
+  updatedAt?: Timestamp
+}
+
+export interface Settings {
+  energyCostPerMin: number
+  maintenanceCostPerMin: number
+  defaultPackagingCost: number
+  makers: string[]
+  lowStockG: number
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  energyCostPerMin: 0.0015,
+  maintenanceCostPerMin: 0.005,
+  defaultPackagingCost: 0.5,
+  makers: ['Giacomo', 'Claudio'],
+  lowStockG: 150,
+}
+
+export const STATUS_LABEL: Record<OrderStatus, string> = {
+  da_stampare: 'Da stampare',
+  in_stampa: 'In stampa',
+  pronto: 'Pronto',
+  consegnato: 'Consegnato',
+  annullato: 'Annullato',
+}
+
+export const STATUS_ORDER: OrderStatus[] = ['da_stampare', 'in_stampa', 'pronto', 'consegnato', 'annullato']

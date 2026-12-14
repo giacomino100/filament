@@ -1,0 +1,31 @@
+rules_version = '2';
+// Accesso riservato ai membri del team.
+// L'elenco delle email autorizzate sta nel documento config/access (campo "emails").
+// Il primo utente che accede crea il documento con la propria email e diventa membro;
+// poi può aggiungere gli altri dalla pagina Impostazioni.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+    function accessDoc() { return /databases/$(database)/documents/config/access; }
+    function isMember() {
+      return signedIn() && exists(accessDoc())
+        && request.auth.token.email.lower() in get(accessDoc()).data.emails;
+    }
+
+    match /config/access {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.emails == [request.auth.token.email.lower()];
+      allow update: if isMember()
+        && request.resource.data.emails is list
+        && request.resource.data.emails.size() > 0;
+    }
+
+    match /{collection}/{docId} {
+      allow read, write: if isMember() && collection != 'config';
+    }
+  }
+}

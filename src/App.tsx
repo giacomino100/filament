@@ -1,0 +1,111 @@
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { signOut, type User } from 'firebase/auth'
+import { auth } from './firebase'
+import { AuthGate } from './AuthGate'
+import { DataProvider, useData } from './data'
+import Dashboard from './pages/Dashboard'
+import Orders from './pages/Orders'
+import PrintQueue from './pages/PrintQueue'
+import Products from './pages/Products'
+import Filaments from './pages/Filaments'
+import Customers from './pages/Customers'
+import SettingsPage from './pages/Settings'
+
+const NAV = [
+  { to: '/', label: 'Dashboard', icon: '◧', end: true },
+  { to: '/ordini', label: 'Ordini', icon: '☰' },
+  { to: '/coda', label: 'Coda stampa', icon: '⎙' },
+  { to: '/prodotti', label: 'Prodotti', icon: '◈' },
+  { to: '/filamenti', label: 'Filamenti', icon: '◎' },
+  { to: '/clienti', label: 'Clienti', icon: '☺' },
+  { to: '/impostazioni', label: 'Impostazioni', icon: '⚙' },
+]
+
+function QueueBadge() {
+  const { orders } = useData()
+  const n = orders.filter((o) => o.status !== 'annullato' && o.status !== 'consegnato')
+    .reduce((a, o) => a + o.items.filter((i) => !i.printed).reduce((b, i) => b + i.qty, 0), 0)
+  return n ? <span className="ml-auto rounded-full bg-brand-500 px-1.5 text-[10px] font-semibold text-white tabular">{n}</span> : null
+}
+
+function Shell({ user }: { user: User }) {
+  const { loading } = useData()
+  return (
+    <div className="flex min-h-full">
+      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-stone-200 bg-white px-3 py-5 md:flex">
+        <div className="mb-6 flex items-center gap-2 px-2">
+          <span className="text-2xl">🧵</span>
+          <div>
+            <div className="font-semibold leading-tight">Filament</div>
+            <div className="text-[11px] text-stone-500">Stampe 3D</div>
+          </div>
+        </div>
+        <nav className="flex flex-1 flex-col gap-0.5">
+          {NAV.map((n) => (
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end={n.end}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition ${isActive ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'}`}
+            >
+              <span className="w-4 text-center opacity-80">{n.icon}</span>
+              {n.label}
+              {n.to === '/coda' && <QueueBadge />}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="border-t border-stone-200 px-2 pt-3 text-xs text-stone-500">
+          <div className="truncate" title={user.email ?? ''}>{user.displayName || user.email}</div>
+          <button className="mt-1 underline hover:text-stone-800" onClick={() => signOut(auth)}>Esci</button>
+        </div>
+      </aside>
+
+      <main className="min-w-0 flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-10 lg:px-8">
+        {loading ? (
+          <div className="py-20 text-center text-sm text-stone-500">Caricamento dati…</div>
+        ) : (
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/ordini" element={<Orders />} />
+            <Route path="/coda" element={<PrintQueue />} />
+            <Route path="/prodotti" element={<Products />} />
+            <Route path="/filamenti" element={<Filaments />} />
+            <Route path="/clienti" element={<Customers />} />
+            <Route path="/impostazioni" element={<SettingsPage user={user} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        )}
+      </main>
+
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-stone-200 bg-white/95 backdrop-blur md:hidden">
+        {NAV.slice(0, 5).map((n) => (
+          <NavLink
+            key={n.to}
+            to={n.to}
+            end={n.end}
+            className={({ isActive }) => `flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] ${isActive ? 'text-brand-600' : 'text-stone-500'}`}
+          >
+            <span className="text-lg leading-none">{n.icon}</span>
+            {n.label}
+          </NavLink>
+        ))}
+        <NavLink to="/impostazioni" className={({ isActive }) => `flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] ${isActive ? 'text-brand-600' : 'text-stone-500'}`}>
+          <span className="text-lg leading-none">⋯</span>Altro
+        </NavLink>
+      </nav>
+    </div>
+  )
+}
+
+export default function App() {
+  return (
+    <AuthGate>
+      {(user) => (
+        <DataProvider>
+          <Shell user={user} />
+        </DataProvider>
+      )}
+    </AuthGate>
+  )
+}

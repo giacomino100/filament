@@ -1,0 +1,45 @@
+name: Deploy su Firebase
+
+# Ad ogni push su main: build dell'app e deploy di hosting + regole su Firebase.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: filament-3d1a1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Credenziali service account
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::error::Manca il secret FIREBASE_SERVICE_ACCOUNT (vedi README, sezione Deploy automatico)."
+            exit 1
+          fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Deploy hosting e regole Firestore
+        run: npx --yes firebase-tools@latest deploy --only hosting,firestore --project "$PROJECT_ID" --non-interactive --force
+
+      - name: Deploy regole Storage (se Storage è attivo)
+        continue-on-error: true
+        run: npx --yes firebase-tools@latest deploy --only storage --project "$PROJECT_ID" --non-interactive --force

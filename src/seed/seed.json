@@ -1,0 +1,316 @@
+{
+ "filaments": [
+  {
+   "id": "rosso-fuoco",
+   "name": "Rosso Fuoco",
+   "spoolCost": 18.0,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "verde-pino",
+   "name": "Verde Pino",
+   "spoolCost": 25.0,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "bianco-osso",
+   "name": "Bianco Osso",
+   "spoolCost": 12.8,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "bianco",
+   "name": "Bianco",
+   "spoolCost": 5.0,
+   "spoolWeightG": 250.0,
+   "stockG": 250.0
+  },
+  {
+   "id": "rosso",
+   "name": "Rosso",
+   "spoolCost": 5.0,
+   "spoolWeightG": 250.0,
+   "stockG": 250.0
+  },
+  {
+   "id": "giallo",
+   "name": "Giallo",
+   "spoolCost": 5.0,
+   "spoolWeightG": 250.0,
+   "stockG": 250.0
+  },
+  {
+   "id": "azzurro",
+   "name": "Azzurro",
+   "spoolCost": 5.0,
+   "spoolWeightG": 250.0,
+   "stockG": 250.0
+  },
+  {
+   "id": "blu",
+   "name": "Blu",
+   "spoolCost": 5.0,
+   "spoolWeightG": 250.0,
+   "stockG": 250.0
+  },
+  {
+   "id": "verde-smeraldo",
+   "name": "Verde Smeraldo",
+   "spoolCost": 5.0,
+   "spoolWeightG": 250.0,
+   "stockG": 250.0
+  },
+  {
+   "id": "arancio",
+   "name": "Arancio",
+   "spoolCost": 5.0,
+   "spoolWeightG": 250.0,
+   "stockG": 250.0
+  },
+  {
+   "id": "nero",
+   "name": "Nero",
+   "spoolCost": 12.6,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "rosso-silk",
+   "name": "Rosso Silk",
+   "spoolCost": 12.5,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "verde-silk",
+   "name": "Verde Silk",
+   "spoolCost": 12.5,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "bianco-silk",
+   "name": "Bianco Silk",
+   "spoolCost": 12.5,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "oro-silk",
+   "name": "Oro Silk",
+   "spoolCost": 12.5,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  },
+  {
+   "id": "avorio",
+   "name": "Avorio",
+   "spoolCost": 15.0,
+   "spoolWeightG": 1000.0,
+   "stockG": 1000.0
+  }
+ ],
+ "products": [
+  {
+   "id": "soldatino-21-cm",
+   "name": "Soldatino",
+   "format": "21 cm",
+   "grams": 84.0,
+   "printMinutes": 290.0,
+   "packagingCost": 0.5,
+   "price": 12.0,
+   "filamentIds": [
+    "rosso-fuoco",
+    "verde-pino",
+    "bianco-osso"
+   ],
+   "legacyCodes": {
+    "000001": "rosso-fuoco",
+    "000002": "verde-pino",
+    "000003": "bianco-osso"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  },
+  {
+   "id": "soldatino-12-cm",
+   "name": "Soldatino",
+   "format": "12 cm",
+   "grams": 35.0,
+   "printMinutes": 136.0,
+   "packagingCost": 0.5,
+   "price": 7.0,
+   "filamentIds": [
+    "rosso-fuoco",
+    "verde-pino",
+    "bianco-osso"
+   ],
+   "legacyCodes": {
+    "000004": "rosso-fuoco",
+    "000005": "verde-pino",
+    "000006": "bianco-osso"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  },
+  {
+   "id": "porta-occhiali-unico",
+   "name": "Porta Occhiali",
+   "format": "Unico",
+   "grams": 35.0,
+   "printMinutes": 43.0,
+   "packagingCost": 0.5,
+   "price": 10.0,
+   "filamentIds": [
+    "bianco"
+   ],
+   "legacyCodes": {
+    "000007": "bianco"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  },
+  {
+   "id": "gnomo-unico",
+   "name": "Gnomo",
+   "format": "Unico",
+   "grams": 48.0,
+   "printMinutes": 160.0,
+   "packagingCost": 0.5,
+   "price": 10.0,
+   "filamentIds": [
+    "bianco-osso",
+    "verde-pino",
+    "rosso-fuoco"
+   ],
+   "legacyCodes": {
+    "000008": "bianco-osso",
+    "000009": "verde-pino",
+    "000010": "rosso-fuoco"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  },
+  {
+   "id": "renna-v1-unico",
+   "name": "Renna V1",
+   "format": "Unico",
+   "grams": 61.0,
+   "printMinutes": 360.0,
+   "packagingCost": 0.5,
+   "price": 10.0,
+   "filamentIds": [
+    "rosso-silk"
+   ],
+   "legacyCodes": {
+    "000011": "rosso-silk"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  },
+  {
+   "id": "renna-v2-unico",
+   "name": "Renna V2",
+   "format": "Unico",
+   "grams": 50.0,
+   "printMinutes": 190.0,
+   "packagingCost": 0.5,
+   "price": 8.0,
+   "filamentIds": [
+    "bianco-osso"
+   ],
+   "legacyCodes": {
+    "000012": "bianco-osso"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  },
+  {
+   "id": "piatto-15-cm",
+   "name": "Piatto",
+   "format": "15 cm",
+   "grams": 53.0,
+   "printMinutes": 90.0,
+   "packagingCost": 0.5,
+   "price": 3.0,
+   "filamentIds": [
+    "avorio"
+   ],
+   "legacyCodes": {
+    "000013": "avorio"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  },
+  {
+   "id": "alberello-elica",
+   "name": "Alberello",
+   "format": "Elica",
+   "grams": 58.0,
+   "printMinutes": 190.0,
+   "packagingCost": 0.5,
+   "price": 8.0,
+   "filamentIds": [
+    "bianco-osso"
+   ],
+   "legacyCodes": {
+    "000014": "bianco-osso"
+   },
+   "photos": [],
+   "notes": "",
+   "active": true
+  }
+ ],
+ "orders": [
+  {
+   "date": "2026-12-12",
+   "customer": "L'amica della nonna",
+   "productId": "porta-occhiali-unico",
+   "filamentId": "avorio",
+   "packaging": false,
+   "qty": 1,
+   "printedBy": "Giacomo",
+   "notes": "senza confezione"
+  },
+  {
+   "date": "2026-12-12",
+   "customer": "Valentina Polizzi",
+   "productId": "soldatino-21-cm",
+   "filamentId": "verde-pino",
+   "packaging": true,
+   "qty": 1,
+   "printedBy": "Claudio",
+   "notes": "con confezione"
+  },
+  {
+   "date": "2026-12-13",
+   "customer": "Cugina Giacomino",
+   "productId": "soldatino-12-cm",
+   "filamentId": "rosso-fuoco",
+   "packaging": true,
+   "qty": 3,
+   "printedBy": "",
+   "notes": "con confezione"
+  },
+  {
+   "date": "2026-12-14",
+   "customer": "Santina",
+   "productId": "renna-v1-unico",
+   "filamentId": "rosso-fuoco",
+   "packaging": false,
+   "qty": 1,
+   "printedBy": "",
+   "notes": "senza confezione"
+  }
+ ]
+}
