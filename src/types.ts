@@ -36,8 +36,6 @@ export interface Product {
   photos: Photo[]
   notes: string
   active: boolean
-  /** Codici del vecchio foglio Excel → filamento */
-  legacyCodes?: Record<string, string>
 }
 
 export type OrderStatus = 'da_stampare' | 'in_stampa' | 'pronto' | 'consegnato' | 'annullato'

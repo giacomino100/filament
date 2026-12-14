@@ -28,7 +28,7 @@ export default function Products() {
   const rows = useMemo(() => {
     const list = products
       .filter((p) => showInactive || p.active !== false)
-      .filter((p) => !q || norm(`${p.name} ${p.format} ${Object.keys(p.legacyCodes ?? {}).join(' ')}`).includes(norm(q)))
+      .filter((p) => !q || norm(`${p.name} ${p.format}`).includes(norm(q)))
       .map((p) => {
         const costs = (p.filamentIds.length ? p.filamentIds : ['']).map((fid) => productCost(p, filamentById.get(fid), settings).total)
         const maxCost = Math.max(...costs)
@@ -53,7 +53,7 @@ export default function Products() {
         actions={<Button onClick={() => setEditing(blank())}>+ Nuovo prodotto</Button>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="w-full sm:w-72"><SearchInput value={q} onChange={setQ} placeholder="Cerca nome, formato o codice…" /></div>
+        <div className="w-full sm:w-72"><SearchInput value={q} onChange={setQ} placeholder="Cerca nome o formato…" /></div>
         <Segmented value={sort} onChange={setSort} options={[
           { value: 'name', label: 'A–Z' }, { value: 'margin', label: 'Margine' }, { value: 'sold', label: 'Più venduti' },
         ]} />
@@ -285,11 +285,6 @@ function ProductForm({ initial, isNew, onClose }: { initial: Product; isNew: boo
               )
             })}
           </div>
-          {p.legacyCodes && Object.keys(p.legacyCodes).length > 0 && (
-            <div className="text-xs text-stone-500">
-              Codici Excel: {Object.entries(p.legacyCodes).map(([c, fid]) => `${c} (${filamentById.get(fid)?.name ?? fid})`).join(', ')}
-            </div>
-          )}
         </aside>
       </div>
     </Modal>

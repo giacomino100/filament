@@ -2,18 +2,17 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { onSnapshot } from 'firebase/firestore'
 import type { User } from 'firebase/auth'
-import { accessRef, importSeed, saveSettings, setMembers, useData } from '../data'
+import { accessRef, saveSettings, setMembers, useData } from '../data'
 import type { Settings } from '../types'
 import { Button, Field, PageHeader, confirmAsk } from '../components/ui'
 
 export default function SettingsPage({ user }: { user: User }) {
-  const { settings, products, orders, filaments } = useData()
+  const { settings } = useData()
   const [s, setS] = useState<Settings>(settings)
   const [makers, setMakers] = useState(settings.makers.join(', '))
   const [saved, setSaved] = useState(false)
   const [members, setMembersState] = useState<string[]>([])
   const [newMember, setNewMember] = useState('')
-  const [importing, setImporting] = useState(false)
   const [msg, setMsg] = useState('')
 
   useEffect(() => { setS(settings); setMakers(settings.makers.join(', ')) }, [settings])
@@ -36,20 +35,6 @@ export default function SettingsPage({ user }: { user: User }) {
   const removeMember = async (e: string) => {
     if (e === user.email?.toLowerCase()) return setMsg('Non puoi rimuovere te stesso')
     if (confirmAsk(`Rimuovere ${e}?`)) await setMembers(members.filter((m) => m !== e))
-  }
-
-  const doImport = async () => {
-    const hasData = products.length || orders.length || filaments.length
-    if (hasData && !confirmAsk('Ci sono già dati. L\'importazione aggiorna filamenti e prodotti con gli stessi nomi e aggiunge di nuovo gli ordini del foglio Excel. Continuare?')) return
-    setImporting(true)
-    try {
-      await importSeed()
-      setMsg('Dati del foglio Excel importati ✓')
-    } catch (e) {
-      setMsg((e as Error).message)
-    } finally {
-      setImporting(false)
-    }
   }
 
   return (
@@ -89,15 +74,6 @@ export default function SettingsPage({ user }: { user: User }) {
             <input className="input" placeholder="email@gmail.com" value={newMember} onChange={(e) => setNewMember(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addMember()} />
             <Button onClick={addMember}>Aggiungi</Button>
           </div>
-        </section>
-
-        <section className="card p-5">
-          <h2 className="mb-1 font-semibold">Importa dal foglio Excel</h2>
-          <p className="mb-4 text-xs text-stone-500">
-            Carica i dati di <b>Sales.xlsx</b> (16 filamenti, 8 prodotti con le varianti di colore, 4 ordini).
-            Da fare una sola volta, al primo avvio.
-          </p>
-          <Button variant="secondary" onClick={doImport} disabled={importing}>{importing ? 'Importazione…' : 'Importa dati iniziali'}</Button>
         </section>
       </div>
       {msg && <p className="mt-4 text-sm text-stone-700">{msg}</p>}

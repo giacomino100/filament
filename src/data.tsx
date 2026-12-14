@@ -1,13 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  collection, deleteDoc, doc, increment, onSnapshot, orderBy, query, serverTimestamp, setDoc,
-  Timestamp, writeBatch, getDoc,
+  collection, deleteDoc, deleteField, doc, increment, onSnapshot, orderBy, query, serverTimestamp, setDoc,
+  writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { DEFAULT_SETTINGS, type Filament, type Order, type OrderItem, type OrderStatus, type Product, type Settings } from './types'
-import { orderTotals, productCost } from './lib/calc'
+import { orderTotals } from './lib/calc'
 import { deletePhotoFile } from './lib/photos'
-import seed from './seed/seed.json'
 
 interface Data {
   loading: boolean
@@ -83,7 +82,9 @@ export async function saveFilament({ id, ...data }: Filament) {
 export const deleteFilament = (id: string) => deleteDoc(doc(db, 'filaments', id))
 
 export async function saveProduct({ id, ...data }: Product) {
-  await setDoc(doc(db, 'products', id), { ...clean(data), updatedAt: serverTimestamp() }, { merge: true })
+  const rest = clean(data) as Record<string, unknown>
+  delete rest.legacyCodes
+  await setDoc(doc(db, 'products', id), { ...rest, legacyCodes: deleteField(), updatedAt: serverTimestamp() }, { merge: true })
 }
 
 export async function deleteProduct(p: Product) {
@@ -193,56 +194,4 @@ export async function claimAccess(email: string) {
 
 export async function setMembers(emails: string[]) {
   await setDoc(accessRef, { emails: [...new Set(emails.map((e) => e.toLowerCase().trim()).filter(Boolean))] })
-}
-
-/* --------------------------------------------- importazione dal foglio Excel */
-
-export async function importSeed() {
-  const existing = await getDoc(doc(db, 'settings', 'app'))
-  const settings = { ...DEFAULT_SETTINGS, ...(existing.data() as Partial<Settings> | undefined) }
-  const batch = writeBatch(db)
-  const fil = new Map<string, Filament>()
-  for (const f of seed.filaments) {
-    fil.set(f.id, f as Filament)
-    batch.set(doc(db, 'filaments', f.id), { name: f.name, spoolCost: f.spoolCost, spoolWeightG: f.spoolWeightG, stockG: f.stockG })
-  }
-  const prod = new Map<string, Product>()
-  for (const { id, ...p } of seed.products) {
-    prod.set(id, { id, ...p } as unknown as Product)
-    batch.set(doc(db, 'products', id), { ...p, updatedAt: serverTimestamp() })
-  }
-  for (const o of seed.orders) {
-    const p = prod.get(o.productId)!
-    const f = fil.get(o.filamentId)
-    const item: OrderItem = {
-      productId: p.id,
-      name: p.name,
-      format: p.format,
-      filamentId: o.filamentId,
-      color: f?.name ?? '',
-      qty: o.qty,
-      unitPrice: p.price,
-      packaging: o.packaging,
-      grams: p.grams,
-      printMinutes: p.printMinutes,
-      unitCost: productCost(p, f, settings, o.packaging).total,
-      printed: !!o.printedBy,
-      ...(o.printedBy ? { printedBy: o.printedBy } : {}),
-    }
-    const t = orderTotals([item])
-    batch.set(doc(collection(db, 'orders')), {
-      date: Timestamp.fromDate(new Date(o.date + 'T12:00:00')),
-      customer: o.customer,
-      items: [item],
-      status: item.printed ? 'pronto' : 'da_stampare',
-      paid: false,
-      notes: o.notes,
-      total: t.total,
-      cost: t.cost,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    })
-  }
-  if (!existing.exists()) batch.set(doc(db, 'settings', 'app'), DEFAULT_SETTINGS)
-  await batch.commit()
 }

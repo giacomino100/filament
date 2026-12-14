@@ -49,10 +49,10 @@ export default function Dashboard() {
       <>
         <PageHeader title="Benvenuto 👋" />
         <div className="card max-w-xl p-6">
-          <p className="text-sm text-stone-600">Il database è vuoto. Importa i dati dal foglio Excel (prodotti, filamenti e ordini) oppure inizia da zero.</p>
+          <p className="text-sm text-stone-600">Non ci sono ancora dati. Inizia aggiungendo i filamenti e i prodotti che stampate.</p>
           <div className="mt-4 flex gap-2">
-            <Link to="/impostazioni"><Button>Importa dal foglio Excel</Button></Link>
-            <Link to="/prodotti"><Button variant="secondary">Crea un prodotto</Button></Link>
+            <Link to="/prodotti"><Button>Crea un prodotto</Button></Link>
+            <Link to="/filamenti"><Button variant="secondary">Aggiungi filamenti</Button></Link>
           </div>
         </div>
       </>

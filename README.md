@@ -16,7 +16,7 @@ riprende le formule di costo.
 | **Prodotti** | Catalogo con **foto** (più foto per prodotto, copertina, ridimensionate in automatico), colori disponibili, costo dettagliato per colore, margine e pezzi venduti |
 | **Filamenti** | Costo bobina, costo al grammo, **scorte di magazzino** che si scalano da sole quando un pezzo viene segnato come stampato, "+ Bobina" per ricaricare |
 | **Clienti** | Riepilogo per cliente ricavato dagli ordini: speso, guadagno, da incassare |
-| **Impostazioni** | Costo luce e manutenzione al minuto, confezione predefinita, chi stampa, membri del team, importazione del foglio Excel |
+| **Impostazioni** | Costo luce e manutenzione al minuto, confezione predefinita, chi stampa, membri del team |
 
 ### Formule di costo (come nel foglio Excel)
 
@@ -41,7 +41,7 @@ Hosting).
 | Collezione | Contenuto |
 |---|---|
 | `filaments` | `name, spoolCost, spoolWeightG, stockG, hex?, notes?` |
-| `products` | `name, format, grams, printMinutes, packagingCost, price, filamentIds[], photos[], notes, active, legacyCodes` |
+| `products` | `name, format, grams, printMinutes, packagingCost, price, filamentIds[], photos[], notes, active` |
 | `orders` | `date, customer, items[], status, paid, notes, total, cost` |
 | `settings/app` | parametri di costo, chi stampa, soglia scorta bassa |
 | `config/access` | `emails[]`: account autorizzati |
@@ -52,9 +52,6 @@ Hosting).
 Si entra con Google. Solo le email in `config/access` possono leggere e scrivere i dati (regole in
 [firestore.rules](firestore.rules) e [storage.rules](storage.rules)). **Il primo che accede** crea
 l'elenco con la propria email; gli altri membri si aggiungono da *Impostazioni → Membri del team*.
-
-Al primo avvio vai in *Impostazioni → Importa dal foglio Excel* per caricare i dati di `Sales.xlsx`
-(da fare una sola volta).
 
 ## Configurazione Firebase ancora da completare nella console
 
