@@ -93,14 +93,27 @@ export async function deleteProduct(p: Product) {
 
 export { deletePhotoFile, uploadProductPhoto } from './lib/photos'
 
-export async function saveOrder(o: Omit<Order, 'id' | 'total' | 'cost'> & { id?: string }) {
+/** Grammi di filamento già consumati (articoli stampati), per filamento */
+function printedGrams(items: OrderItem[]) {
+  const m = new Map<string, number>()
+  for (const i of items) if (i.printed) m.set(i.filamentId, (m.get(i.filamentId) ?? 0) + i.grams * i.qty)
+  return m
+}
+
+/**
+ * Crea o modifica un ordine. In modifica, se cambiano articoli già stampati
+ * (quantità, colore, prodotto, articolo rimosso) le scorte di filamento vengono riallineate.
+ */
+export async function saveOrder(o: Omit<Order, 'id' | 'total' | 'cost'> & { id?: string }, previous?: Order) {
   const { id, ...data } = o
   const totals = orderTotals(data.items)
   const isNew = !id
-  await setDoc(
+  const batch = writeBatch(db)
+  batch.set(
     doc(db, 'orders', id || newId('orders')),
     {
       ...clean(data),
+      items: data.items.map(clean),
       total: totals.total,
       cost: totals.cost,
       updatedAt: serverTimestamp(),
@@ -108,6 +121,13 @@ export async function saveOrder(o: Omit<Order, 'id' | 'total' | 'cost'> & { id?:
     },
     { merge: true },
   )
+  const before = printedGrams(previous?.items ?? [])
+  const after = printedGrams(data.items)
+  for (const fid of new Set([...before.keys(), ...after.keys()])) {
+    const delta = (before.get(fid) ?? 0) - (after.get(fid) ?? 0)
+    if (delta && fid) batch.update(doc(db, 'filaments', fid), { stockG: increment(delta) })
+  }
+  await batch.commit()
 }
 
 export const deleteOrder = (id: string) => deleteDoc(doc(db, 'orders', id))

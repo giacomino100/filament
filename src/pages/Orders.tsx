@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Timestamp } from 'firebase/firestore'
 import { useSearchParams } from 'react-router-dom'
 import { deleteOrder, saveOrder, updateOrder, useData } from '../data'
@@ -17,6 +17,16 @@ export default function Orders() {
   const [q, setQ] = useState(params.get('q') ?? '')
   const [editing, setEditing] = useState<Order | 'new' | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+
+  // apertura diretta della modifica da link (es. dalla Dashboard): /ordini?edit=<id>
+  const editId = params.get('edit')
+  useEffect(() => {
+    if (!editId) return
+    const o = orders.find((x) => x.id === editId)
+    if (o) setEditing(o)
+    params.delete('edit')
+    setParams(params, { replace: true })
+  }, [editId, orders, params, setParams])
 
   const rows = useMemo(() => orders.filter((o) => {
     if (filter === 'aperti' && !isOpen(o)) return false
@@ -73,7 +83,8 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
 
   return (
     <div className="card overflow-hidden">
-      <button onClick={onToggle} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-stone-50 sm:grid-cols-[110px_1fr_auto_auto_auto]">
+      <div className="flex items-stretch">
+      <button onClick={onToggle} className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-3 pl-4 pr-2 text-left hover:bg-stone-50 sm:grid-cols-[110px_1fr_auto_auto_auto]">
         <div className="text-xs text-stone-500 sm:text-sm">{fmtDate(o.date.toDate())}</div>
         <div className="order-first col-span-2 min-w-0 sm:order-none sm:col-span-1">
           <div className="truncate font-medium">{o.customer}</div>
@@ -90,6 +101,11 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
         </div>
         <div className="col-span-2 sm:col-span-1 sm:text-right"><StatusBadge status={o.status} /></div>
       </button>
+      <button onClick={onEdit} title="Modifica ordine" aria-label={`Modifica ordine di ${o.customer}`}
+        className="flex shrink-0 items-center gap-1 border-l border-stone-100 px-3 text-sm text-stone-500 hover:bg-stone-100 hover:text-stone-900">
+        ✎<span className="hidden lg:inline">Modifica</span>
+      </button>
+      </div>
 
       {expanded && (
         <div className="border-t border-stone-200 bg-stone-50/60 px-4 py-4">
@@ -136,7 +152,7 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
             )}
             <Button variant="secondary" size="sm" onClick={() => updateOrder(o.id, { paid: !o.paid })}>{o.paid ? 'Segna non pagato' : '€ Segna pagato'}</Button>
             {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={onEdit}>Modifica</Button>
+            <Button variant="secondary" size="sm" className="ml-auto" onClick={onEdit}>✎ Modifica ordine</Button>
           </div>
         </div>
       )}
@@ -186,7 +202,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
     if (ch.productId && ch.productId !== it.productId) {
       const p = productById.get(ch.productId)!
       const fid = p.filamentIds.includes(it.filamentId) ? it.filamentId : p.filamentIds[0] ?? it.filamentId
-      return build(p.id, fid, { qty: it.qty, packaging: it.packaging })
+      return build(p.id, fid, { qty: it.qty, packaging: it.packaging, printed: it.printed, printedBy: it.printedBy })
     }
     if (ch.filamentId !== undefined || ch.packaging !== undefined) return build(next.productId, next.filamentId, next)
     return next
@@ -203,7 +219,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
         id: initial?.id,
         date: Timestamp.fromDate(new Date(date + 'T12:00:00')),
         customer: customer.trim(), items, status, paid, notes: notes.trim(),
-      })
+      }, initial ?? undefined)
       onClose()
     } catch (e) {
       setError((e as Error).message)
@@ -239,6 +255,9 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
           <span className="label mb-0">Articoli</span>
           <Button size="sm" variant="secondary" onClick={addItem}>+ Aggiungi articolo</Button>
         </div>
+        {items.some((i) => i.printed) && (
+          <p className="mb-2 text-xs text-stone-500">Se cambi quantità, colore o prodotto di un articolo già stampato, o lo rimuovi, le scorte di filamento vengono corrette in automatico.</p>
+        )}
         {items.length === 0 && <p className="rounded-lg border border-dashed border-stone-300 py-6 text-center text-sm text-stone-500">Nessun articolo</p>}
         <div className="space-y-2">
           {items.map((it, idx) => {
@@ -263,6 +282,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
                 <Field label="Prezzo €"><input className="input" inputMode="decimal" value={it.unitPrice} onChange={(e) => patch(idx, { unitPrice: Number(e.target.value.replace(',', '.')) || 0 })} /></Field>
                 <label className="flex items-end gap-1.5 pb-2 text-xs"><input type="checkbox" checked={it.packaging} onChange={(e) => patch(idx, { packaging: e.target.checked })} />Confezione</label>
                 <div className="flex items-end justify-end gap-2 pb-1.5">
+                  {it.printed && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200" title={it.printedBy ? `Stampato da ${it.printedBy}` : 'Già stampato'}>✓ Stampato</span>}
                   <span className="text-xs text-stone-500 tabular" title="Costo unitario">costo {fmtEur(it.unitCost)}</span>
                   <button className="rounded p-1 text-stone-400 hover:bg-red-50 hover:text-red-600" onClick={() => setItems(items.filter((_, i) => i !== idx))} aria-label="Rimuovi">✕</button>
                 </div>

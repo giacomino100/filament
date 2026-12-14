@@ -105,7 +105,8 @@ export default function Dashboard() {
           {k.open.length === 0 ? <p className="text-sm text-stone-500">Nessun ordine aperto.</p> : (
             <ul className="divide-y divide-stone-100">
               {k.open.slice(0, 8).map((o) => (
-                <li key={o.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <li key={o.id}>
+                  <Link to={`/ordini?edit=${o.id}`} title="Modifica ordine" className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-stone-50">
                   <div className="min-w-0">
                     <div className="truncate font-medium">{o.customer}</div>
                     <div className="truncate text-xs text-stone-500">{o.items.map((i) => `${i.qty}× ${i.name} (${i.color})`).join(', ')}</div>
@@ -113,7 +114,9 @@ export default function Dashboard() {
                   <div className="flex shrink-0 items-center gap-3">
                     <span className="tabular">{fmtEur(o.total)}</span>
                     <StatusBadge status={o.status} />
+                    <span className="text-stone-400" aria-hidden>✎</span>
                   </div>
+                  </Link>
                 </li>
               ))}
             </ul>
