@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { onSnapshot } from 'firebase/firestore'
 import type { User } from 'firebase/auth'
-import { accessRef, saveSettings, setMembers, useData } from '../data'
+import { accessRef, saveMemberMaker, saveSettings, setMembers, useData } from '../data'
 import type { Settings } from '../types'
 import { Button, Field, PageHeader, confirmAsk } from '../components/ui'
 
@@ -54,19 +54,28 @@ export default function SettingsPage({ user }: { user: User }) {
             <Field label="Manutenzione (€ / minuto)"><input className="input" inputMode="decimal" value={s.maintenanceCostPerMin} onChange={(e) => setS({ ...s, maintenanceCostPerMin: n(e.target.value) })} /></Field>
             <Field label="Confezione predefinita (€)"><input className="input" inputMode="decimal" value={s.defaultPackagingCost} onChange={(e) => setS({ ...s, defaultPackagingCost: n(e.target.value) })} /></Field>
             <Field label="Avviso scorta bassa (g)"><input className="input" inputMode="decimal" value={s.lowStockG} onChange={(e) => setS({ ...s, lowStockG: n(e.target.value) })} /></Field>
-            <Field label="Chi stampa (separati da virgola)" className="col-span-2"><input className="input" value={makers} onChange={(e) => setMakers(e.target.value)} /></Field>
+            <Field label="Persone del team (separate da virgola)" className="col-span-2" hint="Sono i nomi a cui assegnare gli articoli degli ordini."><input className="input" value={makers} onChange={(e) => setMakers(e.target.value)} /></Field>
           </div>
           <Button className="mt-4" onClick={save}>{saved ? 'Salvato ✓' : 'Salva parametri'}</Button>
         </section>
 
         <section className="card p-5">
           <h2 className="mb-1 font-semibold">Membri del team</h2>
-          <p className="mb-4 text-xs text-stone-500">Solo questi account Google possono vedere e modificare i dati.</p>
+          <p className="mb-4 text-xs text-stone-500">
+            Solo questi account Google possono vedere e modificare i dati. Scegli il nome di ognuno:
+            serve per il filtro <b>"I miei"</b> e per assegnare in automatico gli ordini che crea.
+          </p>
           <ul className="mb-3 divide-y divide-stone-100 text-sm">
             {members.map((m) => (
-              <li key={m} className="flex items-center justify-between py-2">
-                <span>{m}{m === user.email?.toLowerCase() && <span className="ml-2 text-xs text-stone-400">(tu)</span>}</span>
-                {m !== user.email?.toLowerCase() && <button className="text-xs text-red-600 hover:underline" onClick={() => removeMember(m)}>Rimuovi</button>}
+              <li key={m} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                <span className="min-w-0 flex-1 truncate">{m}{m === user.email?.toLowerCase() && <span className="ml-2 text-xs text-stone-400">(tu)</span>}</span>
+                <select className="input w-36 py-1 text-xs" value={settings.memberMakers[m] ?? ''} onChange={(e) => saveMemberMaker(m, e.target.value)} title="Nome nel team">
+                  <option value="">— Nome —</option>
+                  {settings.makers.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+                {m !== user.email?.toLowerCase()
+                  ? <button className="w-14 text-right text-xs text-red-600 hover:underline" onClick={() => removeMember(m)}>Rimuovi</button>
+                  : <span className="w-14" />}
               </li>
             ))}
           </ul>

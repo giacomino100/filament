@@ -2,6 +2,7 @@ import { setItemsPrinted } from '../data'
 import { fmtGrams } from '../lib/format'
 import type { Order } from '../types'
 import { useConfirm } from './confirm'
+import { PersonChip } from './people'
 
 type Target = { order: Order; index: number }
 
@@ -33,14 +34,18 @@ export function usePrintConfirm() {
                   <b className="tabular">{it.qty}×</b> {it.name}{it.format && it.format !== 'Unico' ? ` ${it.format}` : ''}
                   <span className="text-stone-500"> · {it.color}</span>
                 </span>
-                <span className="truncate text-xs text-stone-500">{order.customer}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="truncate text-xs text-stone-500">{order.customer}</span>
+                  {printed && <PersonChip name={it.assignee || maker} size="sm" />}
+                </span>
               </li>
             ))}
           </ul>
           {printed ? (
             <p>
-              Verranno scalati <b>{fmtGrams(grams)}</b> di filamento dal magazzino
-              {maker ? <> e la stampa sarà assegnata a <b>{maker}</b></> : null}.
+              Verranno scalati <b>{fmtGrams(grams)}</b> di filamento dal magazzino.
+              Come stampatore viene registrato chi ha in carico l'articolo
+              {maker ? <> (se non c'è nessuno: <b>{maker}</b>)</> : null}.
             </p>
           ) : (
             <p><b>{fmtGrams(grams)}</b> di filamento verranno riaggiunti al magazzino.</p>

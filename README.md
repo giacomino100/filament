@@ -11,7 +11,7 @@ riprende le formule di costo.
 | Sezione | Cosa fa |
 |---|---|
 | **Dashboard** | Fatturato e guadagno (mese e totale), da incassare, ordini aperti, tempo di stampa in coda, fatturato per mese, prodotti più venduti, filamenti in esaurimento |
-| **Ordini** | Ordini con più articoli, colore e confezione per articolo, stato (da stampare → in stampa → pronto → consegnato), pagato/da incassare, chi ha stampato |
+| **Ordini** | Ordini con più articoli; per ogni articolo colore, confezione e **chi lo ha in carico**; filtro per persona ("I miei", "Da assegnare"); stato (da stampare → in stampa → pronto → consegnato), pagato/da incassare |
 | **Coda stampa** | Tutto ciò che resta da stampare, **raggruppato per colore** (meno cambi bobina) con i pezzi uguali accorpati in lotti; tempo macchina, grammi necessari e avviso se il filamento non basta |
 | **Prodotti** | Catalogo con **foto** (più foto per prodotto, copertina, ridimensionate in automatico), colori disponibili, costo dettagliato per colore, margine e pezzi venduti |
 | **Filamenti** | Costo bobina, costo al grammo, **scorte di magazzino** che si scalano da sole quando un pezzo viene segnato come stampato, "+ Bobina" per ricaricare |
@@ -43,7 +43,7 @@ Hosting).
 | `filaments` | `name, spoolCost, spoolWeightG, stockG, hex?, notes?` |
 | `products` | `name, format, grams, printMinutes, packagingCost, price, filamentIds[], photos[], notes, active` |
 | `orders` | `date, customer, items[], status, paid, notes, total, cost` |
-| `settings/app` | parametri di costo, chi stampa, soglia scorta bassa |
+| `settings/app` | parametri di costo, persone del team, soglia scorta bassa, `memberMakers` (email → nome) |
 | `config/access` | `emails[]`: account autorizzati |
 | `productPhotos` | foto dei prodotti: JPEG compresso salvato come byte (`data: Bytes`) |
 

@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData } from '../data'
 import { usePrintConfirm } from '../components/usePrintConfirm'
+import { useMe } from '../me'
+import { PersonChip, PersonFilter, matchesPerson, owner } from '../components/people'
 import { isOpen } from '../lib/calc'
 import { fmtDate, fmtGrams, fmtMinutes } from '../lib/format'
 import type { Filament, Order } from '../types'
@@ -10,6 +12,7 @@ import { Button, ColorChip, Empty, PageHeader, Stat } from '../components/ui'
 interface Batch {
   key: string
   productId: string
+  assignee: string
   name: string
   format: string
   qty: number
@@ -35,8 +38,9 @@ interface Group {
  * I gruppi sono ordinati dall'ordine più vecchio in attesa (chi aspetta da più tempo esce prima).
  */
 export default function PrintQueue() {
-  const { orders, filamentById, settings } = useData()
-  const [maker, setMaker] = useState(settings.makers[0] ?? '')
+  const { orders, filamentById } = useData()
+  const { maker } = useMe()
+  const [who, setWho] = useState('')
   const markPrinted = usePrintConfirm()
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -46,16 +50,17 @@ export default function PrintQueue() {
       if (!isOpen(o)) continue
       const d = o.date.toDate()
       o.items.forEach((it, index) => {
-        if (it.printed) return
+        if (it.printed || !matchesPerson(it, who)) return
         const grp = g.get(it.filamentId) ?? {
           filamentId: it.filamentId, filament: filamentById.get(it.filamentId), color: it.color,
           batches: [], minutes: 0, grams: 0, oldest: d,
         }
         g.set(it.filamentId, grp)
-        const key = `${it.productId}`
+        // lotto = stesso prodotto, stesso colore, stessa persona
+        const key = `${it.productId}|${owner(it)}`
         let b = grp.batches.find((x) => x.key === key)
         if (!b) {
-          b = { key, productId: it.productId, name: it.name, format: it.format, qty: 0, minutes: 0, grams: 0, oldest: d, targets: [], customers: [] }
+          b = { key, productId: it.productId, assignee: owner(it), name: it.name, format: it.format, qty: 0, minutes: 0, grams: 0, oldest: d, targets: [], customers: [] }
           grp.batches.push(b)
         }
         b.qty += it.qty
@@ -72,7 +77,7 @@ export default function PrintQueue() {
     const list = [...g.values()]
     list.forEach((x) => x.batches.sort((a, b) => +a.oldest - +b.oldest))
     return list.sort((a, b) => +a.oldest - +b.oldest)
-  }, [orders, filamentById])
+  }, [orders, filamentById, who])
 
   const totMin = groups.reduce((a, g) => a + g.minutes, 0)
   const totPieces = groups.reduce((a, g) => a + g.batches.reduce((b, x) => b + x.qty, 0), 0)
@@ -88,14 +93,12 @@ export default function PrintQueue() {
       <PageHeader
         title="Coda di stampa"
         subtitle="Raggruppata per colore per ridurre i cambi di filamento; i pezzi uguali sono accorpati in lotti."
-        actions={settings.makers.length > 0 && (
-          <label className="flex items-center gap-2 text-sm text-stone-600">Stampa:
-            <select className="input w-auto" value={maker} onChange={(e) => setMaker(e.target.value)}>
-              {settings.makers.map((m) => <option key={m}>{m}</option>)}
-            </select>
-          </label>
-        )}
       />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-stone-500">In carico a</span>
+        <PersonFilter value={who} onChange={setWho} />
+      </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Pezzi da stampare" value={totPieces} />
@@ -125,6 +128,7 @@ export default function PrintQueue() {
                 <ul className="divide-y divide-stone-100">
                   {g.batches.map((b) => (
                     <li key={b.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                      <span className="w-28 shrink-0"><PersonChip name={b.assignee} /></span>
                       <div className="min-w-0 flex-1">
                         <div className="font-medium"><span className="tabular">{b.qty}×</span> {b.name} <span className="font-normal text-stone-500">{b.format}</span></div>
                         <div className="truncate text-xs text-stone-500">Per: {b.customers.join(', ')}</div>

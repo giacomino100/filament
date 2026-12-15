@@ -163,8 +163,12 @@ export async function setItemsPrinted(
     const it = entry.items[index]
     if (!it || it.printed === printed) continue
     it.printed = printed
-    if (printed && maker) it.printedBy = maker
-    if (!printed) delete it.printedBy
+    if (printed) {
+      // chi stampa: il responsabile dell'articolo, altrimenti chi lo segna
+      const who = it.assignee || maker
+      if (who) it.printedBy = who
+      if (!it.assignee && maker) it.assignee = maker
+    } else delete it.printedBy
     const g = it.grams * it.qty * (printed ? -1 : 1)
     stockDelta.set(it.filamentId, (stockDelta.get(it.filamentId) ?? 0) + g)
   }
@@ -182,7 +186,23 @@ export async function setItemsPrinted(
   await batch.commit()
 }
 
-export const saveSettings = (s: Settings) => setDoc(doc(db, 'settings', 'app'), s)
+/** Salva i parametri senza toccare il collegamento account → nome */
+export const saveSettings = ({ memberMakers: _ignored, ...s }: Settings) =>
+  setDoc(doc(db, 'settings', 'app'), s, { merge: true })
+
+/** Collega un account Google a un nome del team */
+export const saveMemberMaker = (email: string, name: string) =>
+  setDoc(doc(db, 'settings', 'app'), { memberMakers: { [email.toLowerCase()]: name } }, { merge: true })
+
+/** Cambia il responsabile di un articolo */
+export async function setItemAssignee(order: Order, index: number, assignee: string) {
+  const items = order.items.map((i, k) => {
+    if (k !== index) return clean({ ...i })
+    const { assignee: _old, ...rest } = i
+    return clean(assignee ? { ...rest, assignee } : rest)
+  })
+  await updateOrder(order.id, { items })
+}
 
 /* ----------------------------------------------------------------- accesso */
 

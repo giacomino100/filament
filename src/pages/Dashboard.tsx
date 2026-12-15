@@ -4,6 +4,7 @@ import { useData } from '../data'
 import { counts, isOpen, remainingPrint } from '../lib/calc'
 import { fmtEur, fmtGrams, fmtMinutes, fmtPct } from '../lib/format'
 import { Button, ColorChip, PageHeader, Stat, StatusBadge } from '../components/ui'
+import { PersonChip, owner } from '../components/people'
 
 const MONTHS = 6
 
@@ -112,6 +113,9 @@ export default function Dashboard() {
                     <div className="truncate text-xs text-stone-500">{o.items.map((i) => `${i.qty}× ${i.name} (${i.color})`).join(', ')}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
+                    <span className="flex -space-x-1">
+                      {[...new Set(o.items.map(owner))].map((n) => <PersonChip key={n || '?'} name={n || undefined} size="sm" showName={false} />)}
+                    </span>
                     <span className="tabular">{fmtEur(o.total)}</span>
                     <StatusBadge status={o.status} />
                     <span className="text-stone-400" aria-hidden>✎</span>

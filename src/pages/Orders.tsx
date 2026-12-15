@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Timestamp } from 'firebase/firestore'
 import { useSearchParams } from 'react-router-dom'
-import { deleteOrder, saveOrder, updateOrder, useData } from '../data'
+import { deleteOrder, saveOrder, setItemAssignee, updateOrder, useData } from '../data'
+import { useMe } from '../me'
+import { AssigneeSelect, NONE, PersonChip, PersonFilter, matchesPerson, owner } from '../components/people'
 import { usePrintConfirm } from '../components/usePrintConfirm'
 import { isOpen, itemTotal, orderTotals, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
@@ -15,6 +17,7 @@ export default function Orders() {
   const [params, setParams] = useSearchParams()
   const [filter, setFilter] = useState<Filter>((params.get('f') as Filter) || 'aperti')
   const [q, setQ] = useState(params.get('q') ?? '')
+  const [who, setWho] = useState(params.get('chi') ?? '')
   const [editing, setEditing] = useState<Order | 'new' | null>(null)
   const [open, setOpen] = useState<string | null>(null)
 
@@ -32,18 +35,34 @@ export default function Orders() {
     if (filter === 'aperti' && !isOpen(o)) return false
     if (filter === 'da_incassare' && (o.paid || o.status === 'annullato')) return false
     if (STATUS_ORDER.includes(filter as OrderStatus) && o.status !== filter) return false
+    if (who && !o.items.some((i) => matchesPerson(i, who))) return false
     if (q && !norm(`${o.customer} ${o.notes} ${o.items.map((i) => `${i.name} ${i.color}`).join(' ')}`).includes(norm(q))) return false
     return true
-  }), [orders, filter, q])
+  }), [orders, filter, q, who])
 
   const sum = orderTotals(rows.filter((o) => o.status !== 'annullato').flatMap((o) => o.items))
-  const changeFilter = (f: Filter) => { setFilter(f); setParams(f === 'aperti' ? {} : { f }, { replace: true }) }
+  const syncParams = (f: Filter, w: string) => {
+    const p: Record<string, string> = {}
+    if (f !== 'aperti') p.f = f
+    if (w) p.chi = w
+    setParams(p, { replace: true })
+  }
+  const changeFilter = (f: Filter) => { setFilter(f); syncParams(f, who) }
+  const changeWho = (w: string) => { setWho(w); syncParams(filter, w) }
+
+  // Pezzi ancora da stampare per la persona selezionata (ordini aperti)
+  const todo = who
+    ? orders.filter(isOpen).flatMap((o) => o.items).filter((i) => !i.printed && matchesPerson(i, who)).reduce((a, i) => a + i.qty, 0)
+    : 0
 
   return (
     <>
       <PageHeader
         title="Ordini"
-        subtitle={`${rows.length} ordini · ${fmtEur(sum.total)} · guadagno ${fmtEur(sum.profit)}`}
+        subtitle={<>
+          {rows.length} ordini · {fmtEur(sum.total)} · guadagno {fmtEur(sum.profit)}
+          {who && <> · <b className="text-stone-700">{todo} pezzi da stampare {who === NONE ? 'senza responsabile' : `per ${who}`}</b></>}
+        </>}
         actions={<Button onClick={() => setEditing('new')}>+ Nuovo ordine</Button>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -56,6 +75,10 @@ export default function Orders() {
           { value: 'consegnato', label: 'Consegnati' },
           { value: 'tutti', label: 'Tutti' },
         ]} />
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-stone-500">In carico a</span>
+          <PersonFilter value={who} onChange={changeWho} />
+        </div>
       </div>
 
       {rows.length === 0 ? (
@@ -63,7 +86,7 @@ export default function Orders() {
       ) : (
         <div className="space-y-2">
           {rows.map((o) => (
-            <OrderRow key={o.id} order={o} expanded={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)} onEdit={() => setEditing(o)} />
+            <OrderRow key={o.id} order={o} who={who} expanded={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)} onEdit={() => setEditing(o)} />
           ))}
         </div>
       )}
@@ -73,46 +96,68 @@ export default function Orders() {
   )
 }
 
-function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expanded: boolean; onToggle: () => void; onEdit: () => void }) {
-  const { filamentById, settings } = useData()
-  const [maker, setMaker] = useState(settings.makers[0] ?? '')
+function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order; who: string; expanded: boolean; onToggle: () => void; onEdit: () => void }) {
+  const { filamentById } = useData()
+  const { maker } = useMe()
   const markPrinted = usePrintConfirm()
   const rem = remainingPrint(o)
   const profit = o.total - o.cost
-  const pieces = o.items.reduce((a, i) => a + i.qty, 0)
 
   return (
     <div className="card overflow-hidden">
       <div className="flex items-stretch">
-      <button onClick={onToggle} className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-3 pl-4 pr-2 text-left hover:bg-stone-50 sm:grid-cols-[110px_1fr_auto_auto_auto]">
-        <div className="text-xs text-stone-500 sm:text-sm">{fmtDate(o.date.toDate())}</div>
-        <div className="order-first col-span-2 min-w-0 sm:order-none sm:col-span-1">
-          <div className="truncate font-medium">{o.customer}</div>
-          <div className="truncate text-xs text-stone-500">
-            {o.items.map((i) => `${i.qty}× ${i.name}${i.format && i.format !== 'Unico' ? ` ${i.format}` : ''} (${i.color})`).join(', ')}
+        <button onClick={onToggle} className="grid min-w-0 flex-1 gap-x-5 gap-y-2 py-3 pl-4 pr-2 text-left hover:bg-stone-50 sm:grid-cols-[minmax(140px,1fr)_minmax(0,2.2fr)_auto]">
+          <div className="min-w-0">
+            <div className="truncate font-medium">{o.customer}</div>
+            <div className="text-xs text-stone-500">
+              {fmtDate(o.date.toDate())}
+              {rem.minutes > 0 && <> · ⏱ {fmtMinutes(rem.minutes)}</>}
+            </div>
           </div>
-        </div>
-        <div className="hidden text-right text-xs text-stone-500 sm:block">
-          {rem.minutes > 0 ? <>⏱ {fmtMinutes(rem.minutes)}</> : `${pieces} pz`}
-        </div>
-        <div className="text-right">
-          <div className="font-semibold tabular">{fmtEur(o.total)}</div>
-          <div className={`text-[11px] tabular ${o.paid ? 'text-emerald-700' : 'text-amber-700'}`}>{o.paid ? '✓ Pagato' : 'Da incassare'}</div>
-        </div>
-        <div className="col-span-2 sm:col-span-1 sm:text-right"><StatusBadge status={o.status} /></div>
-      </button>
-      <button onClick={onEdit} title="Modifica ordine" aria-label={`Modifica ordine di ${o.customer}`}
-        className="flex shrink-0 items-center gap-1 border-l border-stone-100 px-3 text-sm text-stone-500 hover:bg-stone-100 hover:text-stone-900">
-        ✎<span className="hidden lg:inline">Modifica</span>
-      </button>
+
+          {/* Un rigo per articolo: chi ce l'ha in carico, cosa, colore, se è stampato */}
+          <ul className="min-w-0 space-y-1">
+            {o.items.map((i, k) => (
+              <li key={k} className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm ${matchesPerson(i, who) ? '' : 'opacity-40'}`}>
+                <span className="w-28 shrink-0"><PersonChip name={owner(i)} size="sm" /></span>
+                <span className="min-w-0 truncate">
+                  <b className="tabular">{i.qty}×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
+                </span>
+                <ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small />
+                {i.printed
+                  ? <span className="text-[11px] font-medium text-emerald-700">✓ stampato</span>
+                  : <span className="text-[11px] text-stone-500">da stampare</span>}
+              </li>
+            ))}
+          </ul>
+
+          <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start">
+            <div className="text-right">
+              <div className="font-semibold tabular">{fmtEur(o.total)}</div>
+              <div className={`text-[11px] tabular ${o.paid ? 'text-emerald-700' : 'text-amber-700'}`}>{o.paid ? '✓ Pagato' : 'Da incassare'}</div>
+            </div>
+            <StatusBadge status={o.status} />
+          </div>
+        </button>
+        <button onClick={onEdit} title="Modifica ordine" aria-label={`Modifica ordine di ${o.customer}`}
+          className="flex shrink-0 items-center gap-1 border-l border-stone-100 px-3 text-sm text-stone-500 hover:bg-stone-100 hover:text-stone-900">
+          ✎<span className="hidden lg:inline">Modifica</span>
+        </button>
       </div>
 
       {expanded && (
         <div className="border-t border-stone-200 bg-stone-50/60 px-4 py-4">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="w-full min-w-[720px] text-sm">
               <thead className="text-left text-xs text-stone-500">
-                <tr><th className="pb-2 font-medium">Articolo</th><th className="pb-2 font-medium">Colore</th><th className="pb-2 text-right font-medium">Q.tà</th><th className="pb-2 text-right font-medium">Prezzo</th><th className="pb-2 text-right font-medium">Totale</th><th className="pb-2 text-right font-medium">Stampa</th></tr>
+                <tr>
+                  <th className="pb-2 font-medium">Articolo</th>
+                  <th className="pb-2 font-medium">Colore</th>
+                  <th className="pb-2 text-right font-medium">Q.tà</th>
+                  <th className="pb-2 text-right font-medium">Totale</th>
+                  <th className="pb-2 pl-4 font-medium">In carico a</th>
+                  <th className="pb-2 text-right font-medium">Stampa</th>
+                </tr>
               </thead>
               <tbody>
                 {o.items.map((i, idx) => (
@@ -120,12 +165,14 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
                     <td className="py-2">{i.name} <span className="text-stone-500">{i.format}</span>{!i.packaging && <span className="ml-1 text-xs text-stone-400">(senza confezione)</span>}</td>
                     <td className="py-2"><ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small /></td>
                     <td className="py-2 text-right tabular">{i.qty}</td>
-                    <td className="py-2 text-right tabular">{fmtEur(i.unitPrice)}</td>
                     <td className="py-2 text-right tabular">{fmtEur(itemTotal(i))}</td>
+                    <td className="py-2 pl-4">
+                      <AssigneeSelect className="w-40 py-1 text-xs" value={i.assignee ?? i.printedBy} onChange={(v) => setItemAssignee(o, idx, v)} />
+                    </td>
                     <td className="py-2 text-right">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs">
                         <input type="checkbox" checked={i.printed} onChange={(e) => markPrinted([{ order: o, index: idx }], e.target.checked, maker)} />
-                        {i.printed ? `Stampato${i.printedBy ? ` · ${i.printedBy}` : ''}` : 'Da stampare'}
+                        {i.printed ? `Stampato${i.printedBy ? ` da ${i.printedBy}` : ''}` : 'Da stampare'}
                       </label>
                     </td>
                   </tr>
@@ -140,13 +187,8 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <select className="input w-auto" value={o.status} onChange={(e) => updateOrder(o.id, { status: e.target.value as OrderStatus })}>
-              {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              {STATUS_ORDER.map((st) => <option key={st} value={st}>{STATUS_LABEL[st]}</option>)}
             </select>
-            {settings.makers.length > 0 && (
-              <select className="input w-auto" value={maker} onChange={(e) => setMaker(e.target.value)} title="Chi stampa">
-                {settings.makers.map((m) => <option key={m}>{m}</option>)}
-              </select>
-            )}
             {o.items.some((i) => !i.printed) && (
               <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), true, maker)}>Segna tutto stampato</Button>
             )}
@@ -162,6 +204,7 @@ function OrderRow({ order: o, expanded, onToggle, onEdit }: { order: Order; expa
 
 function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () => void }) {
   const { products, filaments, filamentById, productById, settings, orders } = useData()
+  const { maker } = useMe()
   const [date, setDate] = useState(toInputDate(initial ? initial.date.toDate() : new Date()))
   const [customer, setCustomer] = useState(initial?.customer ?? '')
   const [items, setItems] = useState<OrderItem[]>(initial?.items.map((i) => ({ ...i })) ?? [])
@@ -188,13 +231,16 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
       unitCost: productCost(p, f, settings, packaging).total,
       printed: base?.printed ?? false,
       ...(base?.printedBy ? { printedBy: base.printedBy } : {}),
+      ...(base?.assignee ? { assignee: base.assignee } : {}),
     }
   }
 
   const addItem = () => {
     const p = activeProducts[0]
     if (!p) return setError('Crea prima almeno un prodotto')
-    setItems([...items, build(p.id, p.filamentIds[0] ?? filaments[0]?.id ?? '')])
+    // nuovo articolo: stesso responsabile del precedente, altrimenti chi sta creando l'ordine
+    const assignee = items.length ? items[items.length - 1].assignee : maker
+    setItems([...items, build(p.id, p.filamentIds[0] ?? filaments[0]?.id ?? '', { assignee })])
   }
   const patch = (idx: number, ch: Partial<OrderItem>) => setItems(items.map((it, i) => {
     if (i !== idx) return it
@@ -202,7 +248,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
     if (ch.productId && ch.productId !== it.productId) {
       const p = productById.get(ch.productId)!
       const fid = p.filamentIds.includes(it.filamentId) ? it.filamentId : p.filamentIds[0] ?? it.filamentId
-      return build(p.id, fid, { qty: it.qty, packaging: it.packaging, printed: it.printed, printedBy: it.printedBy })
+      return build(p.id, fid, { qty: it.qty, packaging: it.packaging, printed: it.printed, printedBy: it.printedBy, assignee: it.assignee })
     }
     if (ch.filamentId !== undefined || ch.packaging !== undefined) return build(next.productId, next.filamentId, next)
     return next
@@ -264,7 +310,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
             const p = productById.get(it.productId)
             const colorOpts = p?.filamentIds.length ? [...new Set([...p.filamentIds, it.filamentId])] : filaments.map((f) => f.id)
             return (
-              <div key={idx} className="grid grid-cols-2 gap-2 rounded-lg border border-stone-200 p-3 sm:grid-cols-[2fr_1.4fr_70px_90px_auto_auto]">
+              <div key={idx} className="grid grid-cols-2 gap-2 rounded-lg border border-stone-200 p-3 sm:grid-cols-[2fr_1.4fr_70px_90px_1.3fr]">
                 <Field label="Prodotto" className="col-span-2 sm:col-span-1">
                   <select className="input" value={it.productId} onChange={(e) => patch(idx, { productId: e.target.value })}>
                     {activeProducts.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.format}</option>)}
@@ -280,11 +326,16 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
                 </Field>
                 <Field label="Q.tà"><input className="input" type="number" min={1} value={it.qty} onChange={(e) => patch(idx, { qty: Math.max(1, Number(e.target.value)) })} /></Field>
                 <Field label="Prezzo €"><input className="input" inputMode="decimal" value={it.unitPrice} onChange={(e) => patch(idx, { unitPrice: Number(e.target.value.replace(',', '.')) || 0 })} /></Field>
-                <label className="flex items-end gap-1.5 pb-2 text-xs"><input type="checkbox" checked={it.packaging} onChange={(e) => patch(idx, { packaging: e.target.checked })} />Confezione</label>
-                <div className="flex items-end justify-end gap-2 pb-1.5">
+                <Field label="In carico a" className="col-span-2 sm:col-span-1">
+                  <AssigneeSelect value={it.assignee} onChange={(v) => patch(idx, { assignee: v || undefined })} />
+                </Field>
+                <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 sm:col-span-5">
+                  <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={it.packaging} onChange={(e) => patch(idx, { packaging: e.target.checked })} />Confezione</label>
+                  <div className="flex items-center gap-2">
                   {it.printed && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200" title={it.printedBy ? `Stampato da ${it.printedBy}` : 'Già stampato'}>✓ Stampato</span>}
                   <span className="text-xs text-stone-500 tabular" title="Costo unitario">costo {fmtEur(it.unitCost)}</span>
-                  <button className="rounded p-1 text-stone-400 hover:bg-red-50 hover:text-red-600" onClick={() => setItems(items.filter((_, i) => i !== idx))} aria-label="Rimuovi">✕</button>
+                  <button className="rounded px-1.5 py-0.5 text-xs text-stone-400 hover:bg-red-50 hover:text-red-600" onClick={() => setItems(items.filter((_, i) => i !== idx))} aria-label="Rimuovi articolo">✕ Rimuovi</button>
+                  </div>
                 </div>
               </div>
             )

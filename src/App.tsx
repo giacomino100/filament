@@ -4,6 +4,7 @@ import { auth } from './firebase'
 import { AuthGate } from './AuthGate'
 import { DataProvider, useData } from './data'
 import { ConfirmProvider } from './components/confirm'
+import { MeProvider } from './me'
 import Dashboard from './pages/Dashboard'
 import Orders from './pages/Orders'
 import PrintQueue from './pages/PrintQueue'
@@ -111,9 +112,11 @@ export default function App() {
     <AuthGate>
       {(user) => (
         <DataProvider>
-          <ConfirmProvider>
-            <Shell user={user} />
-          </ConfirmProvider>
+          <MeProvider user={user}>
+            <ConfirmProvider>
+              <Shell user={user} />
+            </ConfirmProvider>
+          </MeProvider>
         </DataProvider>
       )}
     </AuthGate>

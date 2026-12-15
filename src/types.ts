@@ -55,6 +55,8 @@ export interface OrderItem {
   unitCost: number
   printed: boolean
   printedBy?: string
+  /** Persona del team che ha in carico l'articolo */
+  assignee?: string
 }
 
 export interface Order {
@@ -77,6 +79,8 @@ export interface Settings {
   defaultPackagingCost: number
   makers: string[]
   lowStockG: number
+  /** email dell'account Google → nome nel team (per "I miei") */
+  memberMakers: Record<string, string>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -85,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultPackagingCost: 0.5,
   makers: ['Giacomo', 'Claudio'],
   lowStockG: 150,
+  memberMakers: {},
 }
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
