@@ -43,6 +43,21 @@ export function orderStatus(current: OrderStatus, items: OrderItem[]): OrderStat
   return items.some((i) => i.printed || i.printing) ? 'in_stampa' : 'da_stampare'
 }
 
+/** Unisce le righe uguali in tutto (stato, persona, confezione, prezzo...) tranne la quantità */
+export function mergeItems(items: OrderItem[]): OrderItem[] {
+  const key = (i: OrderItem) => JSON.stringify([
+    i.productId, i.name, i.format, i.filamentId, i.color, i.unitPrice, i.packaging, i.grams, i.printMinutes,
+    i.unitCost.toFixed(6), i.printed, !!i.printing, i.printedBy ?? '', i.assignee ?? '',
+  ])
+  const merged = new Map<string, OrderItem>()
+  for (const i of items) {
+    const same = merged.get(key(i))
+    if (same) same.qty += i.qty
+    else merged.set(key(i), { ...i })
+  }
+  return [...merged.values()]
+}
+
 export const isOpen = (o: Order) => o.status !== 'consegnato' && o.status !== 'annullato'
 export const counts = (o: Order) => o.status !== 'annullato'
 

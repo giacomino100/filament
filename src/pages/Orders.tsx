@@ -12,6 +12,9 @@ import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatu
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
 
 type Filter = 'aperti' | 'tutti' | 'da_incassare' | OrderStatus
+/** Intervallo di date (aaaa-mm-gg, estremi compresi) sulla data dell'ordine o di consegna */
+interface DateRange { field: 'ordine' | 'consegna'; from: string; to: string }
+
 /** Vista iniziale della pagina */
 const DEFAULT_FILTER: Filter = 'da_stampare'
 type Sort = 'ordine_desc' | 'consegna_asc' | 'consegna_desc'
@@ -23,6 +26,9 @@ export default function Orders() {
   const [q, setQ] = useState(params.get('q') ?? '')
   const [who, setWho] = useState(params.get('chi') ?? '')
   const [sort, setSort] = useState<Sort>((params.get('sort') as Sort) || 'ordine_desc')
+  const [range, setRange] = useState<DateRange>({
+    field: params.get('data') === 'consegna' ? 'consegna' : 'ordine', from: params.get('dal') ?? '', to: params.get('al') ?? '',
+  })
   const [editing, setEditing] = useState<Order | 'new' | null>(null)
 
   // apertura diretta della modifica da link (es. dalla Dashboard): /ordini?edit=<id>
@@ -42,6 +48,12 @@ export default function Orders() {
     if (filter === 'da_stampare') { if (o.status !== 'da_stampare' && o.status !== 'in_stampa') return false }
     else if (STATUS_ORDER.includes(filter as OrderStatus) && o.status !== filter) return false
     if (who && !o.items.some((i) => matchesPerson(i, who))) return false
+    if (range.from || range.to) {
+      const d = range.field === 'consegna' ? o.deliveryDate : o.date
+      if (!d) return false
+      const day = toInputDate(d.toDate())
+      if ((range.from && day < range.from) || (range.to && day > range.to)) return false
+    }
     if (q && !norm(`${o.customer} ${o.notes} ${o.items.map((i) => `${i.name} ${i.color}`).join(' ')}`).includes(norm(q))) return false
     return true
   }).sort((a, b) => {
@@ -54,19 +66,23 @@ export default function Orders() {
     if (da == null) return 1
     if (db == null) return -1
     return (sort === 'consegna_asc' ? da - db : db - da) || byDate
-  }), [orders, filter, q, who, sort])
+  }), [orders, filter, q, who, sort, range])
 
   const sum = orderTotals(rows.filter((o) => o.status !== 'annullato').flatMap((o) => o.items))
-  const syncParams = (f: Filter, w: string, s: Sort) => {
+  const syncParams = (f: Filter, w: string, s: Sort, r: DateRange) => {
     const p: Record<string, string> = {}
     if (f !== DEFAULT_FILTER) p.f = f
     if (w) p.chi = w
     if (s !== 'ordine_desc') p.sort = s
+    if (r.from) p.dal = r.from
+    if (r.to) p.al = r.to
+    if ((r.from || r.to) && r.field === 'consegna') p.data = r.field
     setParams(p, { replace: true })
   }
-  const changeFilter = (f: Filter) => { setFilter(f); syncParams(f, who, sort) }
-  const changeWho = (w: string) => { setWho(w); syncParams(filter, w, sort) }
-  const changeSort = (s: Sort) => { setSort(s); syncParams(filter, who, s) }
+  const changeFilter = (f: Filter) => { setFilter(f); syncParams(f, who, sort, range) }
+  const changeWho = (w: string) => { setWho(w); syncParams(filter, w, sort, range) }
+  const changeSort = (s: Sort) => { setSort(s); syncParams(filter, who, s, range) }
+  const changeRange = (ch: Partial<DateRange>) => { const r = { ...range, ...ch }; setRange(r); syncParams(filter, who, sort, r) }
 
   // Pezzi ancora da stampare per la persona selezionata (ordini aperti)
   const todo = who
@@ -101,6 +117,15 @@ export default function Orders() {
             <option value="consegna_desc">Consegna: più lontane</option>
           </select>
         </label>
+        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-stone-500">
+          <select aria-label="Quale data filtrare" className="input w-auto! py-1.5!" value={range.field} onChange={(e) => changeRange({ field: e.target.value as DateRange['field'] })}>
+            <option value="ordine">Data ordine</option>
+            <option value="consegna">Data consegna</option>
+          </select>
+          <label className="flex items-center gap-1.5">dal <input type="date" className="input w-auto! py-1.5!" value={range.from} max={range.to || undefined} onChange={(e) => changeRange({ from: e.target.value })} /></label>
+          <label className="flex items-center gap-1.5">al <input type="date" className="input w-auto! py-1.5!" value={range.to} min={range.from || undefined} onChange={(e) => changeRange({ to: e.target.value })} /></label>
+          {(range.from || range.to) && <Button variant="ghost" size="sm" onClick={() => changeRange({ from: '', to: '' })}>✕ Togli date</Button>}
+        </div>
         <div className="flex w-full flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-stone-500">In carico a</span>
           <PersonFilter value={who} onChange={changeWho} />

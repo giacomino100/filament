@@ -61,6 +61,13 @@ export interface OrderItem {
   assignee?: string
 }
 
+/** Articolo di un ordine su cui agire; `qty` = solo alcuni dei suoi pezzi (se manca, tutti) */
+export interface ItemTarget {
+  order: Order
+  index: number
+  qty?: number
+}
+
 export interface Order {
   id: string
   date: Timestamp

@@ -4,8 +4,8 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
-import { DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type Order, type OrderItem, type Product, type Settings } from './types'
-import { orderStatus, orderTotals } from './lib/calc'
+import { DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type ItemTarget, type Order, type OrderItem, type Product, type Settings } from './types'
+import { mergeItems, orderStatus, orderTotals } from './lib/calc'
 import { deletePhotoFile } from './lib/photos'
 
 interface Data {
@@ -153,22 +153,26 @@ export const updateOrder = (id: string, patch: Partial<Order>) =>
  * Cambia lo stato di alcuni articoli (anche di ordini diversi) e aggiorna
  * automaticamente lo stato degli ordini. Le scorte di filamento cambiano solo
  * quando un articolo diventa stampato o smette di esserlo.
+ * Se si spostano solo alcuni pezzi, la riga si divide; le righe tornate uguali si riuniscono.
  */
-export async function setItemsState(
-  targets: { order: Order; index: number }[],
-  state: ItemState,
-  maker?: string,
-) {
+export async function setItemsState(targets: ItemTarget[], state: ItemState, maker?: string) {
   const printed = state === 'stampato'
   const batch = writeBatch(db)
-  const byOrder = new Map<string, { order: Order; items: OrderItem[] }>()
+  // ogni riga dell'ordine è un elenco: diventa di due parti quando si divide
+  const byOrder = new Map<string, { order: Order; rows: OrderItem[][] }>()
   const stockDelta = new Map<string, number>()
 
-  for (const { order, index } of targets) {
-    const entry = byOrder.get(order.id) ?? { order, items: order.items.map((i) => ({ ...i })) }
+  for (const { order, index, qty } of targets) {
+    const entry = byOrder.get(order.id) ?? { order, rows: order.items.map((i) => [{ ...i }]) }
     byOrder.set(order.id, entry)
-    const it = entry.items[index]
+    let it = entry.rows[index]?.[0]
     if (!it || itemState(it) === state) continue
+    if (qty !== undefined && qty < it.qty) {
+      if (qty < 1) continue
+      it.qty -= qty
+      it = { ...it, qty }
+      entry.rows[index].push(it)
+    }
     if (state === 'in_stampa') it.printing = true
     else delete it.printing
     if (it.printed === printed) continue
@@ -183,7 +187,8 @@ export async function setItemsState(
     stockDelta.set(it.filamentId, (stockDelta.get(it.filamentId) ?? 0) + g)
   }
 
-  for (const { order, items } of byOrder.values()) {
+  for (const { order, rows } of byOrder.values()) {
+    const items = mergeItems(rows.flat())
     batch.update(doc(db, 'orders', order.id), {
       items: items.map(clean),
       status: orderStatus(order.status, items),

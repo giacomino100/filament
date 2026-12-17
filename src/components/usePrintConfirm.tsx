@@ -1,64 +1,85 @@
+import { useState } from 'react'
 import { setItemsState } from '../data'
 import { fmtGrams } from '../lib/format'
-import { ITEM_STATE_LABEL, type ItemState, type Order } from '../types'
+import { ITEM_STATE_LABEL, itemState, type ItemState, type ItemTarget } from '../types'
 import { useConfirm } from './confirm'
 import { PersonChip } from './people'
-
-type Target = { order: Order; index: number }
+import { Button } from './ui'
 
 /**
- * Cambia lo stato degli articoli. Chiede conferma solo se tocca il magazzino, cioè
- * quando si segna "stampato" (o lo si annulla), mostrando quanto filamento cambia.
+ * Cambia lo stato degli articoli. Se una riga ha più pezzi chiede quanti spostarne;
+ * se tocca il magazzino, cioè quando si segna "stampato" (o lo si annulla), chiede
+ * conferma mostrando quanto filamento cambia.
  */
 export function usePrintConfirm() {
   const confirm = useConfirm()
 
-  return async (targets: Target[], state: ItemState, maker?: string) => {
-    const printed = state === 'stampato'
-    const items = targets
-      .map(({ order, index }) => ({ order, it: order.items[index] }))
-      .filter(({ it }) => it && it.printed !== printed)
-    if (!items.length) {
-      // solo da stampare ↔ in stampa: nessun effetto sulle scorte, niente conferma
-      await setItemsState(targets, state, maker)
-      return true
+  return async (all: ItemTarget[], state: ItemState, maker?: string) => {
+    const targets = all.filter(({ order, index }) => order.items[index] && itemState(order.items[index]) !== state)
+    if (!targets.length) return false
+
+    const single = targets.length === 1 ? targets[0].order.items[targets[0].index] : null
+    const choose = !!single && single.qty > 1
+    const stock = targets.some(({ order, index }) => order.items[index].printed !== (state === 'stampato'))
+    let qty = single?.qty
+    if (choose || stock) {
+      const label = ITEM_STATE_LABEL[state]
+      const ok = await confirm({
+        title: choose ? `Quanti pezzi passano a "${label}"?` : state === 'stampato' ? 'Sei sicuro? Segna come stampato' : `Sei sicuro? Rimetti "${label}"`,
+        confirmLabel: choose ? 'Conferma' : state === 'stampato' ? 'Sì, stampato' : `Sì, rimetti ${label.toLowerCase()}`,
+        body: <Details targets={targets} state={state} maker={maker} choose={choose} onQty={(n) => { qty = n }} />,
+      })
+      if (!ok) return false
     }
-
-    const grams = items.reduce((a, { it }) => a + it.grams * it.qty, 0)
-    const pieces = items.reduce((a, { it }) => a + it.qty, 0)
-
-    const ok = await confirm({
-      title: printed ? 'Sei sicuro? Segna come stampato' : `Sei sicuro? Rimetti "${ITEM_STATE_LABEL[state]}"`,
-      confirmLabel: printed ? `Sì, stampato${pieces > 1 ? ` (${pieces} pz)` : ''}` : `Sì, rimetti ${ITEM_STATE_LABEL[state].toLowerCase()}`,
-      body: (
-        <>
-          <ul className="mb-3 divide-y divide-stone-100 rounded-lg border border-stone-200">
-            {items.map(({ order, it }, k) => (
-              <li key={k} className="flex justify-between gap-3 px-3 py-2">
-                <span>
-                  <b className="tabular">{it.qty}×</b> {it.name}{it.format && it.format !== 'Unico' ? ` ${it.format}` : ''}
-                  <span className="text-stone-500"> · {it.color}</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span className="truncate text-xs text-stone-500">{order.customer}</span>
-                  {printed && <PersonChip name={it.assignee || maker} size="sm" />}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {printed ? (
-            <p>
-              Verranno scalati <b>{fmtGrams(grams)}</b> di filamento dal magazzino.
-              Come stampatore viene registrato chi ha in carico l'articolo
-              {maker ? <> (se non c'è nessuno: <b>{maker}</b>)</> : null}.
-            </p>
-          ) : (
-            <p><b>{fmtGrams(grams)}</b> di filamento verranno riaggiunti al magazzino.</p>
-          )}
-        </>
-      ),
-    })
-    if (ok) await setItemsState(targets, state, maker)
-    return ok
+    await setItemsState(choose ? [{ ...targets[0], qty }] : targets, state, maker)
+    return true
   }
+}
+
+function Details({ targets, state, maker, choose, onQty }: { targets: ItemTarget[]; state: ItemState; maker?: string; choose: boolean; onQty: (n: number) => void }) {
+  const rows = targets.map(({ order, index }) => ({ order, it: order.items[index] }))
+  const max = rows[0].it.qty
+  const [n, setN] = useState(max)
+  const pick = (v: number) => { setN(v); onQty(v) }
+  const printed = state === 'stampato'
+  // grammi che entrano o escono dal magazzino
+  const grams = rows.filter(({ it }) => it.printed !== printed).reduce((a, { it }) => a + it.grams * (choose ? n : it.qty), 0)
+
+  return (
+    <>
+      <ul className="mb-3 divide-y divide-stone-100 rounded-lg border border-stone-200">
+        {rows.map(({ order, it }, k) => (
+          <li key={k} className="flex justify-between gap-3 px-3 py-2">
+            <span>
+              <b className="tabular">{it.qty}×</b> {it.name}{it.format && it.format !== 'Unico' ? ` ${it.format}` : ''}
+              <span className="text-stone-500"> · {it.color}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span className="truncate text-xs text-stone-500">{order.customer}</span>
+              {printed && <PersonChip name={it.assignee || maker} size="sm" />}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {choose && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Button variant="secondary" aria-label="Un pezzo in meno" disabled={n <= 1} onClick={() => pick(n - 1)}>−</Button>
+          <span className="min-w-20 text-center tabular" aria-live="polite"><b className="text-lg">{n}</b> di {max}</span>
+          <Button variant="secondary" aria-label="Un pezzo in più" disabled={n >= max} onClick={() => pick(n + 1)}>+</Button>
+          {max > 2 && n !== 1 && <Button variant="ghost" size="sm" onClick={() => pick(1)}>Solo 1</Button>}
+          {n < max && <Button variant="ghost" size="sm" onClick={() => pick(max)}>Tutti</Button>}
+          {n < max && <span className="basis-full text-xs text-stone-500">{max - n === 1 ? 'L\'altro pezzo resta' : `Gli altri ${max - n} pezzi restano`} "{ITEM_STATE_LABEL[itemState(rows[0].it)]}".</span>}
+        </div>
+      )}
+      {grams > 0 && (printed ? (
+        <p>
+          Verranno scalati <b>{fmtGrams(grams)}</b> di filamento dal magazzino.
+          Come stampatore viene registrato chi ha in carico l'articolo
+          {maker ? <> (se non c'è nessuno: <b>{maker}</b>)</> : null}.
+        </p>
+      ) : (
+        <p><b>{fmtGrams(grams)}</b> di filamento verranno riaggiunti al magazzino.</p>
+      ))}
+    </>
+  )
 }
