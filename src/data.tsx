@@ -4,7 +4,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
-import { DEFAULT_SETTINGS, type Filament, type Order, type OrderItem, type OrderStatus, type Product, type Settings } from './types'
+import { DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type Order, type OrderItem, type OrderStatus, type Product, type Settings } from './types'
 import { orderTotals } from './lib/calc'
 import { deletePhotoFile } from './lib/photos'
 
@@ -20,6 +20,15 @@ interface Data {
 }
 
 const Ctx = createContext<Data | null>(null)
+
+/**
+ * Ordini messi "In stampa" per intero, senza stato sui singoli articoli:
+ * tutti gli articoli risultano in stampa.
+ */
+const withItemStates = (o: Order): Order =>
+  o.status === 'in_stampa' && !o.items.some((i) => i.printed || i.printing)
+    ? { ...o, items: o.items.map((i) => ({ ...i, printing: true })) }
+    : o
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const [filaments, setFilaments] = useState<Filament[] | null>(null)
@@ -39,7 +48,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       onSnapshot(query(collection(db, 'products'), orderBy('name')), (s) =>
         setProducts(s.docs.map((d) => ({ photos: [], filamentIds: [], notes: '', active: true, id: d.id, ...d.data() }) as unknown as Product)), fail('products')),
       onSnapshot(query(collection(db, 'orders'), orderBy('date', 'desc')), (s) =>
-        setOrders(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Order)), fail('orders')),
+        setOrders(s.docs.map((d) => withItemStates({ id: d.id, ...d.data() } as Order))), fail('orders')),
       onSnapshot(doc(db, 'settings', 'app'), (s) => setSettings({ ...DEFAULT_SETTINGS, ...(s.data() as Partial<Settings>) }), fail('settings')),
     ]
     return () => unsubs.forEach((u) => u())
@@ -142,19 +151,20 @@ function autoStatus(status: OrderStatus, items: OrderItem[]): OrderStatus {
   if (status === 'consegnato' || status === 'annullato') return status
   const done = items.filter((i) => i.printed).length
   if (done === items.length && items.length) return 'pronto'
-  if (done > 0) return 'in_stampa'
-  return status === 'pronto' ? 'da_stampare' : status
+  return done > 0 || items.some((i) => i.printing) ? 'in_stampa' : 'da_stampare'
 }
 
 /**
- * Segna come stampati/non stampati alcuni articoli (anche di ordini diversi)
- * e aggiorna automaticamente le scorte di filamento e lo stato degli ordini.
+ * Cambia lo stato di alcuni articoli (anche di ordini diversi) e aggiorna
+ * automaticamente lo stato degli ordini. Le scorte di filamento cambiano solo
+ * quando un articolo diventa stampato o smette di esserlo.
  */
-export async function setItemsPrinted(
+export async function setItemsState(
   targets: { order: Order; index: number }[],
-  printed: boolean,
+  state: ItemState,
   maker?: string,
 ) {
+  const printed = state === 'stampato'
   const batch = writeBatch(db)
   const byOrder = new Map<string, { order: Order; items: OrderItem[] }>()
   const stockDelta = new Map<string, number>()
@@ -163,7 +173,10 @@ export async function setItemsPrinted(
     const entry = byOrder.get(order.id) ?? { order, items: order.items.map((i) => ({ ...i })) }
     byOrder.set(order.id, entry)
     const it = entry.items[index]
-    if (!it || it.printed === printed) continue
+    if (!it || itemState(it) === state) continue
+    if (state === 'in_stampa') it.printing = true
+    else delete it.printing
+    if (it.printed === printed) continue
     it.printed = printed
     if (printed) {
       // chi stampa: il responsabile dell'articolo, altrimenti chi lo segna

@@ -1,6 +1,6 @@
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import type { Filament, OrderStatus } from '../types'
-import { STATUS_LABEL } from '../types'
+import type { Filament, ItemState, OrderStatus } from '../types'
+import { ITEM_STATES, ITEM_STATE_LABEL, STATUS_LABEL } from '../types'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
@@ -112,6 +112,27 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${statusStyle[status]}`}>
       <span aria-hidden>{statusIcon[status]}</span>
       {STATUS_LABEL[status]}
+    </span>
+  )
+}
+
+const itemStateStyle: Record<ItemState, string> = {
+  da_stampare: 'bg-amber-100 text-amber-900',
+  in_stampa: 'bg-sky-100 text-sky-900',
+  stampato: 'bg-emerald-100 text-emerald-900',
+}
+const itemStateIcon: Record<ItemState, string> = { da_stampare: '○', in_stampa: '◐', stampato: '✓' }
+
+/** Stato di un articolo, modificabile con un clic */
+export function ItemStateControl({ value, onChange, label }: { value: ItemState; onChange: (v: ItemState) => void; label: string }) {
+  return (
+    <span role="group" aria-label={`Stato di ${label}`} className="inline-flex shrink-0 rounded-lg border border-stone-200 bg-white p-0.5">
+      {ITEM_STATES.map((s) => (
+        <button key={s} type="button" aria-pressed={value === s} onClick={() => value !== s && onChange(s)}
+          className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition ${value === s ? itemStateStyle[s] : 'text-stone-500 hover:bg-stone-100 hover:text-stone-800'}`}>
+          {value === s && <span aria-hidden>{itemStateIcon[s]} </span>}{ITEM_STATE_LABEL[s]}
+        </button>
+      ))}
     </span>
   )
 }

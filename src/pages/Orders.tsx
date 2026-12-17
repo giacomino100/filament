@@ -7,8 +7,8 @@ import { AssigneeSelect, NONE, PersonChip, PersonFilter, matchesPerson, owner } 
 import { usePrintConfirm } from '../components/usePrintConfirm'
 import { isOpen, itemTotal, orderTotals, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
-import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatus } from '../types'
-import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
+import { STATUS_LABEL, STATUS_ORDER, itemState, type Order, type OrderItem, type OrderStatus } from '../types'
+import { Button, ColorChip, Empty, Field, ItemStateControl, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
 
 type Filter = 'aperti' | 'tutti' | 'da_incassare' | OrderStatus
 type Sort = 'ordine_desc' | 'consegna_asc' | 'consegna_desc'
@@ -36,7 +36,9 @@ export default function Orders() {
   const rows = useMemo(() => orders.filter((o) => {
     if (filter === 'aperti' && !isOpen(o)) return false
     if (filter === 'da_incassare' && (o.paid || o.status === 'annullato')) return false
-    if (STATUS_ORDER.includes(filter as OrderStatus) && o.status !== filter) return false
+    // "Da stampare" comprende anche gli ordini già in stampa
+    if (filter === 'da_stampare') { if (o.status !== 'da_stampare' && o.status !== 'in_stampa') return false }
+    else if (STATUS_ORDER.includes(filter as OrderStatus) && o.status !== filter) return false
     if (who && !o.items.some((i) => matchesPerson(i, who))) return false
     if (q && !norm(`${o.customer} ${o.notes} ${o.items.map((i) => `${i.name} ${i.color}`).join(' ')}`).includes(norm(q))) return false
     return true
@@ -134,9 +136,10 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
   return (
     <div className="card overflow-hidden">
       <div className="flex items-stretch">
-        <button onClick={onToggle} className="grid min-w-0 flex-1 gap-x-5 gap-y-2 py-3 pl-4 pr-2 text-left hover:bg-stone-50 sm:grid-cols-[minmax(140px,1fr)_minmax(0,2.2fr)_auto]">
+        {/* Clic ovunque per espandere; da tastiera si usa il pulsante col nome del cliente */}
+        <div onClick={onToggle} className="grid min-w-0 flex-1 cursor-pointer gap-x-5 gap-y-2 py-3 pl-4 pr-2 text-left hover:bg-stone-50 sm:grid-cols-[minmax(140px,1fr)_minmax(0,2.2fr)_auto]">
           <div className="min-w-0">
-            <div className="truncate font-medium">{o.customer}</div>
+            <button type="button" aria-expanded={expanded} className="block max-w-full truncate text-left font-medium">{o.customer}</button>
             <div className="text-xs text-stone-500">
               {fmtDate(o.date.toDate())}
               {rem.minutes > 0 && <> · ⏱ {fmtMinutes(rem.minutes)}</>}
@@ -146,8 +149,9 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
             </div>
           </div>
 
-          {/* Un rigo per articolo: chi ce l'ha in carico, cosa, colore, se è stampato */}
-          <ul className="min-w-0 space-y-1">
+          {/* Un rigo per articolo: chi ce l'ha in carico, cosa, colore, stato modificabile */}
+          <div className="min-w-0">
+          <ul className="space-y-1.5">
             {o.items.map((i, k) => (
               <li key={k} className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm ${matchesPerson(i, who) ? '' : 'opacity-40'}`}>
                 <span className="w-28 shrink-0"><PersonChip name={owner(i)} size="sm" /></span>
@@ -155,12 +159,18 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
                   <b className="tabular">{i.qty}×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
                 </span>
                 <ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small />
-                {i.printed
-                  ? <span className="text-[11px] font-medium text-emerald-700">✓ stampato</span>
-                  : <span className="text-[11px] text-stone-500">da stampare</span>}
+                <span className="cursor-default sm:ml-auto" onClick={(e) => e.stopPropagation()}>
+                  <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => markPrinted([{ order: o, index: k }], s, maker)} />
+                </span>
               </li>
             ))}
           </ul>
+          {o.notes && (
+            <p className="mt-2 whitespace-pre-line break-words rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-stone-700">
+              <b className="font-medium">Note:</b> {o.notes}
+            </p>
+          )}
+          </div>
 
           <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start">
             <div className="text-right">
@@ -169,7 +179,7 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
             </div>
             <StatusBadge status={o.status} />
           </div>
-        </button>
+        </div>
         <button onClick={onEdit} title="Modifica ordine" aria-label={`Modifica ordine di ${o.customer}`}
           className="flex shrink-0 items-center gap-1 border-l border-stone-100 px-3 text-sm text-stone-500 hover:bg-stone-100 hover:text-stone-900">
           ✎<span className="hidden lg:inline">Modifica</span>
@@ -201,10 +211,8 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
                       <AssigneeSelect className="w-40 py-1 text-xs" value={i.assignee ?? i.printedBy} onChange={(v) => setItemAssignee(o, idx, v)} />
                     </td>
                     <td className="py-2 text-right">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs">
-                        <input type="checkbox" checked={i.printed} onChange={(e) => markPrinted([{ order: o, index: idx }], e.target.checked, maker)} />
-                        {i.printed ? `Stampato${i.printedBy ? ` da ${i.printedBy}` : ''}` : 'Da stampare'}
-                      </label>
+                      <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => markPrinted([{ order: o, index: idx }], s, maker)} />
+                      {i.printed && i.printedBy && <div className="mt-0.5 text-[11px] text-stone-500">da {i.printedBy}</div>}
                     </td>
                   </tr>
                 ))}
@@ -214,14 +222,13 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
           <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-stone-600">
             <span>Costo {fmtEur(o.cost)}</span>
             <span className={profit < 0 ? 'text-red-600' : 'text-emerald-700'}>Guadagno <b>{fmtEur(profit)}</b></span>
-            {o.notes && <span className="italic">“{o.notes}”</span>}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <select className="input w-auto" value={o.status} onChange={(e) => updateOrder(o.id, { status: e.target.value as OrderStatus })}>
               {STATUS_ORDER.map((st) => <option key={st} value={st}>{STATUS_LABEL[st]}</option>)}
             </select>
             {o.items.some((i) => !i.printed) && (
-              <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), true, maker)}>Segna tutto stampato</Button>
+              <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), 'stampato', maker)}>Segna tutto stampato</Button>
             )}
             <Button variant="secondary" size="sm" onClick={() => updateOrder(o.id, { paid: !o.paid })}>{o.paid ? 'Segna non pagato' : '€ Segna pagato'}</Button>
             {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}
@@ -262,6 +269,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
       grams: p.grams, printMinutes: p.printMinutes,
       unitCost: productCost(p, f, settings, packaging).total,
       printed: base?.printed ?? false,
+      ...(base?.printing ? { printing: true } : {}),
       ...(base?.printedBy ? { printedBy: base.printedBy } : {}),
       ...(base?.assignee ? { assignee: base.assignee } : {}),
     }
@@ -280,7 +288,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
     if (ch.productId && ch.productId !== it.productId) {
       const p = productById.get(ch.productId)!
       const fid = p.filamentIds.includes(it.filamentId) ? it.filamentId : p.filamentIds[0] ?? it.filamentId
-      return build(p.id, fid, { qty: it.qty, packaging: it.packaging, printed: it.printed, printedBy: it.printedBy, assignee: it.assignee })
+      return build(p.id, fid, { qty: it.qty, packaging: it.packaging, printed: it.printed, printing: it.printing, printedBy: it.printedBy, assignee: it.assignee })
     }
     if (ch.filamentId !== undefined || ch.packaging !== undefined) return build(next.productId, next.filamentId, next)
     return next

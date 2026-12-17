@@ -54,6 +54,8 @@ export interface OrderItem {
   /** Costo unitario calcolato al momento dell'ordine */
   unitCost: number
   printed: boolean
+  /** In stampa adesso (solo se non ancora stampato) */
+  printing?: boolean
   printedBy?: string
   /** Persona del team che ha in carico l'articolo */
   assignee?: string
@@ -101,5 +103,15 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   consegnato: 'Consegnato',
   annullato: 'Annullato',
 }
+
+/** Stato del singolo articolo */
+export type ItemState = 'da_stampare' | 'in_stampa' | 'stampato'
+export const ITEM_STATE_LABEL: Record<ItemState, string> = {
+  da_stampare: 'Da stampare',
+  in_stampa: 'In stampa',
+  stampato: 'Stampato',
+}
+export const ITEM_STATES: ItemState[] = ['da_stampare', 'in_stampa', 'stampato']
+export const itemState = (i: OrderItem): ItemState => (i.printed ? 'stampato' : i.printing ? 'in_stampa' : 'da_stampare')
 
 export const STATUS_ORDER: OrderStatus[] = ['da_stampare', 'in_stampa', 'pronto', 'consegnato', 'annullato']

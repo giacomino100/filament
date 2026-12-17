@@ -109,7 +109,7 @@ export default function PrintQueue() {
 
   const mark = async (key: string, targets: Target[]) => {
     setBusy(key)
-    try { await markPrinted(targets, true, maker) } finally { setBusy(null) }
+    try { await markPrinted(targets, 'stampato', maker) } finally { setBusy(null) }
   }
   const take = async (key: string, targets: Target[]) => {
     if (!maker) return
@@ -178,6 +178,7 @@ export default function PrintQueue() {
                             <li key={job.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
                               <div className="min-w-0 flex-1">
                                 <Link className="font-medium hover:underline" to={`/ordini?edit=${job.order.id}`}>{job.customer}</Link>
+                                {job.targets.some(({ order, index }) => order.items[index].printing) && <span className="ml-2 text-[11px] font-medium text-sky-800">◐ In stampa</span>}
                                 <div className="text-xs text-stone-500">
                                   <span className="tabular">{job.qty}×</span> {b.name}
                                   <span> · ordine {fmtDate(job.order.date.toDate())}</span>
