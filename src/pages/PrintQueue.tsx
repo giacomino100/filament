@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useData } from '../data'
+import { setItemsAssignee, useData } from '../data'
 import { usePrintConfirm } from '../components/usePrintConfirm'
 import { useMe } from '../me'
 import { PersonChip, PersonFilter, matchesPerson, owner } from '../components/people'
@@ -9,6 +9,18 @@ import { fmtDate, fmtGrams, fmtMinutes } from '../lib/format'
 import type { Filament, Order } from '../types'
 import { Button, ColorChip, Empty, PageHeader, Stat } from '../components/ui'
 
+type Target = { order: Order; index: number }
+
+/** Parte di un lotto che appartiene a un singolo ordine */
+interface Job {
+  key: string
+  customer: string
+  qty: number
+  minutes: number
+  grams: number
+  order: Order
+  targets: Target[]
+}
 interface Batch {
   key: string
   productId: string
@@ -19,8 +31,8 @@ interface Batch {
   minutes: number
   grams: number
   oldest: Date
-  targets: { order: Order; index: number }[]
-  customers: string[]
+  targets: Target[]
+  jobs: Job[]
 }
 interface Group {
   filamentId: string
@@ -60,14 +72,23 @@ export default function PrintQueue() {
         const key = `${it.productId}|${owner(it)}`
         let b = grp.batches.find((x) => x.key === key)
         if (!b) {
-          b = { key, productId: it.productId, assignee: owner(it), name: it.name, format: it.format, qty: 0, minutes: 0, grams: 0, oldest: d, targets: [], customers: [] }
+          b = { key, productId: it.productId, assignee: owner(it), name: it.name, format: it.format, qty: 0, minutes: 0, grams: 0, oldest: d, targets: [], jobs: [] }
           grp.batches.push(b)
         }
         b.qty += it.qty
         b.minutes += it.printMinutes * it.qty
         b.grams += it.grams * it.qty
         b.targets.push({ order: o, index })
-        if (!b.customers.includes(o.customer)) b.customers.push(o.customer)
+        const jobKey = o.id
+        let job = b.jobs.find((x) => x.key === jobKey)
+        if (!job) {
+          job = { key: jobKey, customer: o.customer, qty: 0, minutes: 0, grams: 0, order: o, targets: [] }
+          b.jobs.push(job)
+        }
+        job.qty += it.qty
+        job.minutes += it.printMinutes * it.qty
+        job.grams += it.grams * it.qty
+        job.targets.push({ order: o, index })
         if (d < b.oldest) b.oldest = d
         grp.minutes += it.printMinutes * it.qty
         grp.grams += it.grams * it.qty
@@ -75,7 +96,10 @@ export default function PrintQueue() {
       })
     }
     const list = [...g.values()]
-    list.forEach((x) => x.batches.sort((a, b) => +a.oldest - +b.oldest))
+    list.forEach((x) => {
+      x.batches.sort((a, b) => +a.oldest - +b.oldest)
+      x.batches.forEach((b) => b.jobs.sort((a, c) => +a.order.date.toDate() - +c.order.date.toDate()))
+    })
     return list.sort((a, b) => +a.oldest - +b.oldest)
   }, [orders, filamentById, who])
 
@@ -83,9 +107,14 @@ export default function PrintQueue() {
   const totPieces = groups.reduce((a, g) => a + g.batches.reduce((b, x) => b + x.qty, 0), 0)
   const shortages = groups.filter((g) => g.filament && g.grams > g.filament.stockG)
 
-  const mark = async (key: string, targets: Batch['targets']) => {
+  const mark = async (key: string, targets: Target[]) => {
     setBusy(key)
     try { await markPrinted(targets, true, maker) } finally { setBusy(null) }
+  }
+  const take = async (key: string, targets: Target[]) => {
+    if (!maker) return
+    setBusy(key)
+    try { await setItemsAssignee(targets, maker) } finally { setBusy(null) }
   }
 
   return (
@@ -127,17 +156,48 @@ export default function PrintQueue() {
                 </div>
                 <ul className="divide-y divide-stone-100">
                   {g.batches.map((b) => (
-                    <li key={b.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-                      <span className="w-28 shrink-0"><PersonChip name={b.assignee} /></span>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-medium"><span className="tabular">{b.qty}×</span> {b.name} <span className="font-normal text-stone-500">{b.format}</span></div>
-                        <div className="truncate text-xs text-stone-500">Per: {b.customers.join(', ')}</div>
+                    <li key={b.key} className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <span className="w-28 shrink-0"><PersonChip name={b.assignee} /></span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium"><span className="tabular">{b.qty}×</span> {b.name} <span className="font-normal text-stone-500">{b.format}</span></div>
+                          <div className="text-xs text-stone-500">{b.jobs.length} {b.jobs.length === 1 ? 'cliente' : 'clienti'}</div>
+                        </div>
+                        <div className="text-right text-xs text-stone-500 tabular">
+                          <div>{fmtMinutes(b.minutes)}</div>
+                          <div>{fmtGrams(b.grams)}</div>
+                        </div>
+                        <Button size="sm" disabled={busy === `${g.filamentId}|${b.key}|all`} onClick={() => mark(`${g.filamentId}|${b.key}|all`, b.targets)}>Tutto stampato</Button>
                       </div>
-                      <div className="text-right text-xs text-stone-500 tabular">
-                        <div>{fmtMinutes(b.minutes)}</div>
-                        <div>{fmtGrams(b.grams)}</div>
-                      </div>
-                      <Button size="sm" disabled={busy === g.filamentId + b.key} onClick={() => mark(g.filamentId + b.key, b.targets)}>✓ Stampato</Button>
+                      <ul className="mt-3 divide-y divide-stone-100 border-t border-stone-200 sm:ml-32">
+                        {b.jobs.map((job) => {
+                          const delivery = job.order.deliveryDate?.toDate()
+                          const jobKey = `${g.filamentId}|${b.key}|${job.key}`
+                          const takeKey = `${jobKey}|take`
+                          return (
+                            <li key={job.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                <Link className="font-medium hover:underline" to={`/ordini?edit=${job.order.id}`}>{job.customer}</Link>
+                                <div className="text-xs text-stone-500">
+                                  <span className="tabular">{job.qty}×</span> {b.name}
+                                  <span> · ordine {fmtDate(job.order.date.toDate())}</span>
+                                  <span> · {delivery ? `consegna ${fmtDate(delivery)}` : 'consegna da definire'}</span>
+                                </div>
+                              </div>
+                              <div className="shrink-0 text-right text-xs text-stone-500 tabular">
+                                <div>{fmtMinutes(job.minutes)}</div>
+                                <div>{fmtGrams(job.grams)}</div>
+                              </div>
+                              {!b.assignee && (
+                                <Button variant="secondary" size="sm" disabled={!maker || busy === takeKey}
+                                  title={maker ? `Assegna questa stampa a ${maker}` : 'Collega il tuo account a un nome del team nelle Impostazioni'}
+                                  onClick={() => take(takeKey, job.targets)}>Prendi in carico</Button>
+                              )}
+                              <Button variant="secondary" size="sm" disabled={busy === jobKey} onClick={() => mark(jobKey, job.targets)}>Fatto</Button>
+                            </li>
+                          )
+                        })}
+                      </ul>
                     </li>
                   ))}
                 </ul>

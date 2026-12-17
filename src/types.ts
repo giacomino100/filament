@@ -62,6 +62,8 @@ export interface OrderItem {
 export interface Order {
   id: string
   date: Timestamp
+  /** Data di consegna concordata (facoltativa) */
+  deliveryDate?: Timestamp
   customer: string
   items: OrderItem[]
   status: OrderStatus

@@ -114,6 +114,8 @@ export async function saveOrder(o: Omit<Order, 'id' | 'total' | 'cost'> & { id?:
     doc(db, 'orders', id || newId('orders')),
     {
       ...clean(data),
+      // senza data di consegna il campo va tolto (il merge lo lascerebbe)
+      deliveryDate: data.deliveryDate ?? deleteField(),
       items: data.items.map(clean),
       total: totals.total,
       cost: totals.cost,
@@ -202,6 +204,26 @@ export async function setItemAssignee(order: Order, index: number, assignee: str
     return clean(assignee ? { ...rest, assignee } : rest)
   })
   await updateOrder(order.id, { items })
+}
+
+/** Assegna più articoli (anche di ordini diversi) alla stessa persona */
+export async function setItemsAssignee(targets: { order: Order; index: number }[], assignee: string) {
+  const byOrder = new Map<string, { order: Order; indexes: Set<number> }>()
+  for (const { order, index } of targets) {
+    const entry = byOrder.get(order.id) ?? { order, indexes: new Set<number>() }
+    entry.indexes.add(index)
+    byOrder.set(order.id, entry)
+  }
+  const batch = writeBatch(db)
+  for (const { order, indexes } of byOrder.values()) {
+    const items = order.items.map((i, k) => {
+      if (!indexes.has(k)) return clean({ ...i })
+      const { assignee: _old, ...rest } = i
+      return clean(assignee ? { ...rest, assignee } : rest)
+    })
+    batch.update(doc(db, 'orders', order.id), { items, updatedAt: serverTimestamp() })
+  }
+  await batch.commit()
 }
 
 /* ----------------------------------------------------------------- accesso */

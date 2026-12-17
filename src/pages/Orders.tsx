@@ -11,6 +11,7 @@ import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatu
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
 
 type Filter = 'aperti' | 'tutti' | 'da_incassare' | OrderStatus
+type Sort = 'ordine_desc' | 'consegna_asc' | 'consegna_desc'
 
 export default function Orders() {
   const { orders } = useData()
@@ -18,6 +19,7 @@ export default function Orders() {
   const [filter, setFilter] = useState<Filter>((params.get('f') as Filter) || 'aperti')
   const [q, setQ] = useState(params.get('q') ?? '')
   const [who, setWho] = useState(params.get('chi') ?? '')
+  const [sort, setSort] = useState<Sort>((params.get('sort') as Sort) || 'ordine_desc')
   const [editing, setEditing] = useState<Order | 'new' | null>(null)
   const [open, setOpen] = useState<string | null>(null)
 
@@ -38,17 +40,29 @@ export default function Orders() {
     if (who && !o.items.some((i) => matchesPerson(i, who))) return false
     if (q && !norm(`${o.customer} ${o.notes} ${o.items.map((i) => `${i.name} ${i.color}`).join(' ')}`).includes(norm(q))) return false
     return true
-  }), [orders, filter, q, who])
+  }).sort((a, b) => {
+    const byDate = b.date.toMillis() - a.date.toMillis()
+    if (sort === 'ordine_desc') return byDate
+    // gli ordini senza data di consegna restano in fondo
+    const da = a.deliveryDate?.toMillis()
+    const db = b.deliveryDate?.toMillis()
+    if (da == null && db == null) return byDate
+    if (da == null) return 1
+    if (db == null) return -1
+    return (sort === 'consegna_asc' ? da - db : db - da) || byDate
+  }), [orders, filter, q, who, sort])
 
   const sum = orderTotals(rows.filter((o) => o.status !== 'annullato').flatMap((o) => o.items))
-  const syncParams = (f: Filter, w: string) => {
+  const syncParams = (f: Filter, w: string, s: Sort) => {
     const p: Record<string, string> = {}
     if (f !== 'aperti') p.f = f
     if (w) p.chi = w
+    if (s !== 'ordine_desc') p.sort = s
     setParams(p, { replace: true })
   }
-  const changeFilter = (f: Filter) => { setFilter(f); syncParams(f, who) }
-  const changeWho = (w: string) => { setWho(w); syncParams(filter, w) }
+  const changeFilter = (f: Filter) => { setFilter(f); syncParams(f, who, sort) }
+  const changeWho = (w: string) => { setWho(w); syncParams(filter, w, sort) }
+  const changeSort = (s: Sort) => { setSort(s); syncParams(filter, who, s) }
 
   // Pezzi ancora da stampare per la persona selezionata (ordini aperti)
   const todo = who
@@ -75,6 +89,14 @@ export default function Orders() {
           { value: 'consegnato', label: 'Consegnati' },
           { value: 'tutti', label: 'Tutti' },
         ]} />
+        <label className="flex items-center gap-2 text-xs font-medium text-stone-500">
+          Ordina per
+          <select className="input w-auto py-1.5" value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
+            <option value="ordine_desc">Data ordine: recenti</option>
+            <option value="consegna_asc">Consegna: più vicine</option>
+            <option value="consegna_desc">Consegna: più lontane</option>
+          </select>
+        </label>
         <div className="flex w-full flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-stone-500">In carico a</span>
           <PersonFilter value={who} onChange={changeWho} />
@@ -102,6 +124,12 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
   const markPrinted = usePrintConfirm()
   const rem = remainingPrint(o)
   const profit = o.total - o.cost
+  const delivery = o.deliveryDate?.toDate()
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const deliveryDay = delivery ? new Date(delivery.getFullYear(), delivery.getMonth(), delivery.getDate()) : null
+  const late = !!(deliveryDay && isOpen(o) && deliveryDay < today)
+  const dueToday = !!(deliveryDay && isOpen(o) && deliveryDay.getTime() === today.getTime())
 
   return (
     <div className="card overflow-hidden">
@@ -112,6 +140,9 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
             <div className="text-xs text-stone-500">
               {fmtDate(o.date.toDate())}
               {rem.minutes > 0 && <> · ⏱ {fmtMinutes(rem.minutes)}</>}
+            </div>
+            <div className={`mt-0.5 text-xs font-medium ${late ? 'text-red-700' : dueToday ? 'text-amber-700' : delivery ? 'text-stone-600' : 'text-stone-400'}`}>
+              {delivery ? `${late ? 'Consegna scaduta' : dueToday ? 'Consegna oggi' : 'Consegna'} · ${fmtDate(delivery)}` : 'Consegna da definire'}
             </div>
           </div>
 
@@ -206,6 +237,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
   const { products, filaments, filamentById, productById, settings, orders } = useData()
   const { maker } = useMe()
   const [date, setDate] = useState(toInputDate(initial ? initial.date.toDate() : new Date()))
+  const [deliveryDate, setDeliveryDate] = useState(initial?.deliveryDate ? toInputDate(initial.deliveryDate.toDate()) : '')
   const [customer, setCustomer] = useState(initial?.customer ?? '')
   const [items, setItems] = useState<OrderItem[]>(initial?.items.map((i) => ({ ...i })) ?? [])
   const [status, setStatus] = useState<OrderStatus>(initial?.status ?? 'da_stampare')
@@ -264,6 +296,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
       await saveOrder({
         id: initial?.id,
         date: Timestamp.fromDate(new Date(date + 'T12:00:00')),
+        deliveryDate: deliveryDate ? Timestamp.fromDate(new Date(deliveryDate + 'T12:00:00')) : undefined,
         customer: customer.trim(), items, status, paid, notes: notes.trim(),
       }, initial ?? undefined)
       onClose()
@@ -288,12 +321,13 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
         <Button onClick={save} disabled={busy}>Salva</Button>
       </>}
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Cliente" className="sm:col-span-2">
           <input className="input" list="customers" value={customer} onChange={(e) => setCustomer(e.target.value)} autoFocus={!initial} />
           <datalist id="customers">{customers.map((c) => <option key={c} value={c} />)}</datalist>
         </Field>
-        <Field label="Data"><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Data ordine"><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Data di consegna (facoltativa)"><input type="date" className="input" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} /></Field>
       </div>
 
       <div className="mt-5">
