@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useData } from '../data'
 import { usePrintConfirm } from '../components/usePrintConfirm'
 import { useMe } from '../me'
@@ -10,7 +10,8 @@ import { fmtGrams, fmtMinutes } from '../lib/format'
 import { itemState, type Filament, type ItemState, type Order, type OrderItem } from '../types'
 import { Button, ColorChip, Empty, PageHeader, Stat } from '../components/ui'
 
-interface Row { order: Order; index: number; item: OrderItem }
+/** Un pezzo: `item` è l'articolo con quantità 1, `qty: 1` dice di agire su un solo pezzo */
+interface Row { order: Order; index: number; item: OrderItem; qty: 1 }
 /** Righe dello stesso prodotto, da stampare insieme */
 interface Lot { key: string; title: string; rows: Row[] }
 interface Group { filamentId: string; filament?: Filament; color: string; lots: Lot[]; rows: Row[] }
@@ -25,20 +26,33 @@ const itemTitle = (i: Pick<OrderItem, 'name' | 'format'>) => (i.format && i.form
 /** Stesso prodotto: il nome serve per gli articoli vecchi senza codice o con codice riusato */
 const productKey = (i: OrderItem) => `${i.productId}|${itemTitle(i)}`
 
-/** Prima le consegne più vicine; senza data di consegna in fondo, dall'ordine più vecchio */
-const byUrgency = (a: Row, b: Row) => {
-  const da = a.order.deliveryDate?.toMillis() ?? Infinity
-  const db = b.order.deliveryDate?.toMillis() ?? Infinity
-  return da === db ? a.order.date.toMillis() - b.order.date.toMillis() : da - db
+/** Ordinamenti della coda; il primo è quello predefinito */
+const SORTS = {
+  consegna_asc: 'Consegna più vicina',
+  consegna_desc: 'Consegna più lontana',
+  ordine_asc: 'Ordine più vecchio',
+  ordine_desc: 'Ordine più recente',
+} as const
+type Sort = keyof typeof SORTS
+const isSort = (v: string | null): v is Sort => !!v && v in SORTS
+
+/** Confronto tra pezzi; senza data di consegna sempre in fondo. A parità, l'ordine più vecchio prima */
+const bySort = (sort: Sort) => (a: Row, b: Row) => {
+  const ord = a.order.date.toMillis() - b.order.date.toMillis()
+  if (sort === 'ordine_asc') return ord
+  if (sort === 'ordine_desc') return -ord
+  const da = a.order.deliveryDate?.toMillis(), db = b.order.deliveryDate?.toMillis()
+  if (da === undefined || db === undefined) return da === db ? ord : da === undefined ? 1 : -1
+  return (sort === 'consegna_asc' ? da - db : db - da) || ord
 }
 
 /**
  * Raggruppa per filamento (meno cambi bobina) e, dentro ogni colore, per prodotto.
- * Le righe arrivano già in ordine di urgenza: gruppi e lotti seguono la loro riga più urgente.
+ * Gruppi e lotti seguono la loro prima riga secondo l'ordinamento scelto.
  */
-function groupRows(rows: Row[], filamentById: Map<string, Filament>): Group[] {
+function groupRows(rows: Row[], filamentById: Map<string, Filament>, sort: Sort): Group[] {
   const groups = new Map<string, Group>()
-  for (const r of [...rows].sort(byUrgency)) {
+  for (const r of [...rows].sort(bySort(sort))) {
     const { filamentId, color } = r.item
     const key = productKey(r.item)
     let g = groups.get(filamentId)
@@ -55,29 +69,39 @@ function groupRows(rows: Row[], filamentById: Map<string, Filament>): Group[] {
 export default function PrintQueue() {
   const { orders, filamentById } = useData()
   const [who, setWho] = useState('')
+  const [params, setParams] = useSearchParams()
+  const sort: Sort = isSort(params.get('sort')) ? params.get('sort') as Sort : 'consegna_asc'
+  const changeSort = (s: Sort) => setParams(s === 'consegna_asc' ? {} : { sort: s }, { replace: true })
 
   const { printing, waiting } = useMemo(() => {
     const rows = orders.filter(isOpen)
-      .flatMap((order) => order.items.map((item, index) => ({ order, index, item })))
+      .flatMap((order) => order.items.flatMap((item, index) =>
+        Array.from({ length: item.qty }, (): Row => ({ order, index, item: { ...item, qty: 1 }, qty: 1 }))))
       .filter((r) => matchesPerson(r.item, who))
     const inState = (s: ItemState) => rows.filter((r) => itemState(r.item) === s)
     return { printing: inState('in_stampa'), waiting: inState('da_stampare') }
   }, [orders, who])
-  const printingGroups = useMemo(() => groupRows(printing, filamentById), [printing, filamentById])
-  const waitingGroups = useMemo(() => groupRows(waiting, filamentById), [waiting, filamentById])
+  const printingGroups = useMemo(() => groupRows(printing, filamentById, sort), [printing, filamentById, sort])
+  const waitingGroups = useMemo(() => groupRows(waiting, filamentById, sort), [waiting, filamentById, sort])
 
   // Il magazzino si scala solo a stampa finita: quello che è in stampa è già impegnato
   const reserved = new Map(printingGroups.map((g) => [g.filamentId, grams(g.rows)]))
-  const missing = groupRows([...printing, ...waiting], filamentById)
+  const missing = groupRows([...printing, ...waiting], filamentById, sort)
     .filter((g) => g.filament && grams(g.rows) > g.filament.stockG).map((g) => g.filament!.name)
 
   return (
     <>
-      <PageHeader title="Coda di stampa" subtitle="Raggruppata per colore, con le consegne più vicine in alto." />
+      <PageHeader title="Coda di stampa" subtitle="Raggruppata per colore, nell'ordine che scegli." />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-stone-500">In carico a</span>
         <PersonFilter value={who} onChange={setWho} />
+        <label className="flex items-center gap-2 sm:ml-auto">
+          <span className="text-xs font-medium text-stone-500">Ordina per</span>
+          <select className="input w-auto py-1.5" value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
+            {Object.entries(SORTS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
       </div>
 
       {printing.length + waiting.length === 0 ? (
@@ -168,8 +192,8 @@ function Section({ title, empty, next, nextLabel, groups, reserved }: {
                         </div>
                       )}
                       <ul className="divide-y divide-stone-100">
-                        {lot.rows.map((r) => (
-                          <li key={`${r.order.id}|${r.index}`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
+                        {lot.rows.map((r, n) => (
+                          <li key={`${r.order.id}|${r.index}|${n}`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
                             <div className="min-w-0 basis-full lg:min-w-64 lg:flex-1 lg:basis-0">
                               <div className="break-words text-sm">
                                 <b className="tabular">{r.item.qty}×</b> {lot.title} <span className="text-stone-500">per</span>{' '}
@@ -181,7 +205,7 @@ function Section({ title, empty, next, nextLabel, groups, reserved }: {
                               </div>
                               {r.order.notes && <p className="mt-1 whitespace-pre-line break-words text-xs text-stone-700"><b className="font-medium">Note:</b> {r.order.notes}</p>}
                             </div>
-                            <ItemControls order={r.order} index={r.index} />
+                            <ItemControls order={r.order} index={r.index} piece />
                           </li>
                         ))}
                       </ul>

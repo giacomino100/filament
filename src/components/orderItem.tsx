@@ -9,34 +9,22 @@ import { usePrintConfirm } from './usePrintConfirm'
 
 /**
  * Comandi di un articolo, uguali in Ordini e Coda di stampa: persona, confezione, stato.
- * Con più pezzi ogni pezzo ha il suo stato: cambiandolo, la riga si divide.
+ * Con `piece` agiscono su un solo pezzo dell'articolo: se ne ha di più, la riga si divide.
  */
-export function ItemControls({ order, index }: { order: Order; index: number }) {
+export function ItemControls({ order, index, piece }: { order: Order; index: number; piece?: boolean }) {
   const { productById } = useData()
   const { maker } = useMe()
   const changeState = usePrintConfirm()
   const i = order.items[index]
-  const state = (
-    <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => changeState([{ order, index }], s, maker)} />
-  )
+  const qty = piece ? 1 : undefined
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <AssigneeSelect className={`w-36! py-1! text-xs! ${owner(i) ? '' : 'text-amber-700'}`} value={owner(i)} onChange={(v) => setItemAssignee(order, index, v)} />
+      <AssigneeSelect className={`w-36! py-1! text-xs! ${owner(i) ? '' : 'text-amber-700'}`} value={owner(i)} onChange={(v) => setItemAssignee(order, index, v, qty)} />
       <label className="flex cursor-pointer items-center gap-1.5 text-xs text-stone-700" title="Con o senza confezione: aggiorna costo e guadagno">
-        <input type="checkbox" checked={i.packaging} onChange={(e) => setItemPackaging(order, index, e.target.checked, productById.get(i.productId)?.packagingCost ?? 0)} />
+        <input type="checkbox" checked={i.packaging} onChange={(e) => setItemPackaging(order, index, e.target.checked, productById.get(i.productId)?.packagingCost ?? 0, qty)} />
         Confezione
       </label>
-      {i.qty === 1 ? state : (
-        <ol className="flex basis-full flex-col gap-1.5">
-          {Array.from({ length: i.qty }, (_, k) => (
-            <li key={k} className="flex flex-wrap items-center gap-2">
-              <span className="w-14 text-xs text-stone-500 tabular">Pezzo {k + 1}</span>
-              <ItemStateControl label={`pezzo ${k + 1} di ${i.name} ${i.color}`} value={itemState(i)}
-                onChange={(s) => changeState([{ order, index, qty: 1 }], s, maker)} />
-            </li>
-          ))}
-        </ol>
-      )}
+      <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => changeState([{ order, index, qty }], s, maker)} />
     </div>
   )
 }

@@ -6,7 +6,7 @@ import { useMe } from '../me'
 import { AssigneeSelect, NONE, PersonFilter, matchesPerson } from '../components/people'
 import { DeliveryLabel, ItemControls } from '../components/orderItem'
 import { usePrintConfirm } from '../components/usePrintConfirm'
-import { isOpen, itemTotal, orderStatus, orderTotals, productCost, remainingPrint } from '../lib/calc'
+import { isOpen, orderStatus, orderTotals, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
 import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatus } from '../types'
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
@@ -190,18 +190,18 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
       </div>
 
       <ul className="mt-2 divide-y divide-stone-100 border-y border-stone-100">
-        {o.items.map((i, k) => (
-          <li key={k} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm ${matchesPerson(i, who) ? '' : 'opacity-40'}`}>
+        {o.items.flatMap((i, k) => Array.from({ length: i.qty }, (_, p) => (
+          <li key={`${k}|${p}`} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm ${matchesPerson(i, who) ? '' : 'opacity-40'}`}>
             <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 lg:min-w-64 lg:flex-1 lg:basis-0">
               <span className="min-w-0 break-words">
-                <b className="tabular">{i.qty}×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
+                <b className="tabular">1×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
               </span>
               <ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small />
-              {o.items.length > 1 && <span className="text-xs text-stone-500 tabular">{fmtEur(itemTotal(i))}</span>}
+              {(o.items.length > 1 || i.qty > 1) && <span className="text-xs text-stone-500 tabular">{fmtEur(i.unitPrice)}</span>}
             </div>
-            <ItemControls order={o} index={k} />
+            <ItemControls order={o} index={k} piece />
           </li>
-        ))}
+        )))}
       </ul>
 
       {o.notes && (

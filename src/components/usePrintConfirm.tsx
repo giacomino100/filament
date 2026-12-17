@@ -14,7 +14,16 @@ import { Button } from './ui'
 export function usePrintConfirm() {
   const confirm = useConfirm()
 
-  return async (all: ItemTarget[], state: ItemState, maker?: string) => {
+  return async (list: ItemTarget[], state: ItemState, maker?: string) => {
+    // più pezzi della stessa riga (es. righe "1×" mostrate separate) diventano un solo bersaglio
+    const same = new Map<string, ItemTarget>()
+    for (const t of list) {
+      const k = `${t.order.id}|${t.index}`
+      const prev = same.get(k)
+      if (!prev) same.set(k, { ...t })
+      else prev.qty = prev.qty === undefined || t.qty === undefined ? undefined : prev.qty + t.qty
+    }
+    const all = [...same.values()].map((t) => (t.qty !== undefined && t.qty >= t.order.items[t.index].qty ? { ...t, qty: undefined } : t))
     const targets = all.filter(({ order, index }) => order.items[index] && itemState(order.items[index]) !== state)
     if (!targets.length) return false
 

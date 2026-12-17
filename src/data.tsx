@@ -209,28 +209,32 @@ export const saveSettings = ({ memberMakers: _ignored, ...s }: Settings) =>
 export const saveMemberMaker = (email: string, name: string) =>
   setDoc(doc(db, 'settings', 'app'), { memberMakers: { [email.toLowerCase()]: name } }, { merge: true })
 
-/** Cambia il responsabile di un articolo */
-export async function setItemAssignee(order: Order, index: number, assignee: string) {
-  const items = order.items.map((i, k) => {
-    if (k !== index) return clean({ ...i })
-    const { assignee: _old, ...rest } = i
-    return clean(assignee ? { ...rest, assignee } : rest)
+/**
+ * Modifica un articolo, o solo `qty` dei suoi pezzi: in quel caso la riga si divide.
+ * Le righe tornate uguali si riuniscono; totali e stato dell'ordine vengono ricalcolati.
+ */
+async function changeItem(order: Order, index: number, change: (i: OrderItem) => OrderItem, qty?: number) {
+  const items = order.items.flatMap((i, k) => {
+    if (k !== index) return [{ ...i }]
+    if (qty !== undefined && qty >= 1 && qty < i.qty) return [{ ...i, qty: i.qty - qty }, change({ ...i, qty })]
+    return [change({ ...i })]
   })
-  await updateOrder(order.id, { items })
+  const merged = mergeItems(items).map(clean)
+  const { total, cost } = orderTotals(merged)
+  await updateOrder(order.id, { items: merged, total, cost, status: orderStatus(order.status, merged) })
 }
 
+/** Cambia il responsabile di un articolo (o di `qty` suoi pezzi) */
+export const setItemAssignee = (order: Order, index: number, assignee: string, qty?: number) =>
+  changeItem(order, index, ({ assignee: _old, ...rest }) => (assignee ? { ...rest, assignee } : rest), qty)
+
 /**
- * Articolo con o senza confezione. Cambia solo la parte di costo della confezione:
- * il resto resta quello salvato quando è stato creato l'ordine.
+ * Articolo (o `qty` suoi pezzi) con o senza confezione. Cambia solo la parte di costo
+ * della confezione: il resto resta quello salvato quando è stato creato l'ordine.
  */
-export async function setItemPackaging(order: Order, index: number, packaging: boolean, packagingCost: number) {
-  const items = order.items.map((i, k) => {
-    if (k !== index || i.packaging === packaging) return clean({ ...i })
-    return clean({ ...i, packaging, unitCost: Math.max(0, i.unitCost + (packaging ? packagingCost : -packagingCost)) })
-  })
-  const { total, cost } = orderTotals(items)
-  await updateOrder(order.id, { items, total, cost })
-}
+export const setItemPackaging = (order: Order, index: number, packaging: boolean, packagingCost: number, qty?: number) =>
+  changeItem(order, index, (i) => i.packaging === packaging ? i
+    : { ...i, packaging, unitCost: Math.max(0, i.unitCost + (packaging ? packagingCost : -packagingCost)) }, qty)
 
 /* ----------------------------------------------------------------- accesso */
 
