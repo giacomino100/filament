@@ -170,7 +170,7 @@ function Section({ title, empty, next, nextLabel, groups, reserved }: {
                       <ul className="divide-y divide-stone-100">
                         {lot.rows.map((r) => (
                           <li key={`${r.order.id}|${r.index}`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
-                            <div className="min-w-0 basis-full lg:flex-1 lg:basis-0">
+                            <div className="min-w-0 basis-full lg:min-w-64 lg:flex-1 lg:basis-0">
                               <div className="break-words text-sm">
                                 <b className="tabular">{r.item.qty}×</b> {lot.title} <span className="text-stone-500">per</span>{' '}
                                 <Link className="font-medium hover:underline" to={`/ordini?edit=${r.order.id}`} title="Modifica ordine">{r.order.customer}</Link>

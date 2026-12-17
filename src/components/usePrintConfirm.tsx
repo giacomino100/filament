@@ -7,7 +7,7 @@ import { PersonChip } from './people'
 import { Button } from './ui'
 
 /**
- * Cambia lo stato degli articoli. Se una riga ha più pezzi chiede quanti spostarne;
+ * Cambia lo stato degli articoli. Se una riga ha più pezzi e non si è detto quanti, chiede quanti spostarne;
  * se tocca il magazzino, cioè quando si segna "stampato" (o lo si annulla), chiede
  * conferma mostrando quanto filamento cambia.
  */
@@ -19,7 +19,8 @@ export function usePrintConfirm() {
     if (!targets.length) return false
 
     const single = targets.length === 1 ? targets[0].order.items[targets[0].index] : null
-    const choose = !!single && single.qty > 1
+    const choose = !!single && single.qty > 1 && targets[0].qty === undefined
+    const pieces = (t: ItemTarget) => t.qty ?? t.order.items[t.index].qty
     const stock = targets.some(({ order, index }) => order.items[index].printed !== (state === 'stampato'))
     let qty = single?.qty
     if (choose || stock) {
@@ -27,7 +28,7 @@ export function usePrintConfirm() {
       const ok = await confirm({
         title: choose ? `Quanti pezzi passano a "${label}"?` : state === 'stampato' ? 'Sei sicuro? Segna come stampato' : `Sei sicuro? Rimetti "${label}"`,
         confirmLabel: choose ? 'Conferma' : state === 'stampato' ? 'Sì, stampato' : `Sì, rimetti ${label.toLowerCase()}`,
-        body: <Details targets={targets} state={state} maker={maker} choose={choose} onQty={(n) => { qty = n }} />,
+        body: <Details targets={targets} pieces={pieces} state={state} maker={maker} choose={choose} onQty={(n) => { qty = n }} />,
       })
       if (!ok) return false
     }
@@ -36,22 +37,22 @@ export function usePrintConfirm() {
   }
 }
 
-function Details({ targets, state, maker, choose, onQty }: { targets: ItemTarget[]; state: ItemState; maker?: string; choose: boolean; onQty: (n: number) => void }) {
-  const rows = targets.map(({ order, index }) => ({ order, it: order.items[index] }))
+function Details({ targets, pieces, state, maker, choose, onQty }: { targets: ItemTarget[]; pieces: (t: ItemTarget) => number; state: ItemState; maker?: string; choose: boolean; onQty: (n: number) => void }) {
+  const rows = targets.map((t) => ({ order: t.order, it: t.order.items[t.index], qty: pieces(t) }))
   const max = rows[0].it.qty
   const [n, setN] = useState(max)
   const pick = (v: number) => { setN(v); onQty(v) }
   const printed = state === 'stampato'
   // grammi che entrano o escono dal magazzino
-  const grams = rows.filter(({ it }) => it.printed !== printed).reduce((a, { it }) => a + it.grams * (choose ? n : it.qty), 0)
+  const grams = rows.filter(({ it }) => it.printed !== printed).reduce((a, { it, qty }) => a + it.grams * (choose ? n : qty), 0)
 
   return (
     <>
       <ul className="mb-3 divide-y divide-stone-100 rounded-lg border border-stone-200">
-        {rows.map(({ order, it }, k) => (
+        {rows.map(({ order, it, qty }, k) => (
           <li key={k} className="flex justify-between gap-3 px-3 py-2">
             <span>
-              <b className="tabular">{it.qty}×</b> {it.name}{it.format && it.format !== 'Unico' ? ` ${it.format}` : ''}
+              <b className="tabular">{qty}×</b> {it.name}{it.format && it.format !== 'Unico' ? ` ${it.format}` : ''}
               <span className="text-stone-500"> · {it.color}</span>
             </span>
             <span className="flex shrink-0 items-center gap-2">

@@ -192,7 +192,7 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
       <ul className="mt-2 divide-y divide-stone-100 border-y border-stone-100">
         {o.items.map((i, k) => (
           <li key={k} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm ${matchesPerson(i, who) ? '' : 'opacity-40'}`}>
-            <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 lg:flex-1 lg:basis-0">
+            <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 lg:min-w-64 lg:flex-1 lg:basis-0">
               <span className="min-w-0 break-words">
                 <b className="tabular">{i.qty}×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
               </span>
