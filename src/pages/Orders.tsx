@@ -3,12 +3,12 @@ import { Timestamp } from 'firebase/firestore'
 import { useSearchParams } from 'react-router-dom'
 import { deleteOrder, saveOrder, setItemAssignee, updateOrder, useData } from '../data'
 import { useMe } from '../me'
-import { AssigneeSelect, NONE, PersonChip, PersonFilter, matchesPerson, owner } from '../components/people'
+import { AssigneeSelect, NONE, PersonFilter, matchesPerson, owner } from '../components/people'
 import { usePrintConfirm } from '../components/usePrintConfirm'
 import { isOpen, itemTotal, orderTotals, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
 import { STATUS_LABEL, STATUS_ORDER, itemState, type Order, type OrderItem, type OrderStatus } from '../types'
-import { Button, ColorChip, Empty, Field, ItemStateControl, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
+import { Button, ColorChip, Empty, Field, ItemStateControl, Modal, PageHeader, SearchInput, Segmented, confirmAsk, statusStyle } from '../components/ui'
 
 type Filter = 'aperti' | 'tutti' | 'da_incassare' | OrderStatus
 type Sort = 'ordine_desc' | 'consegna_asc' | 'consegna_desc'
@@ -21,7 +21,6 @@ export default function Orders() {
   const [who, setWho] = useState(params.get('chi') ?? '')
   const [sort, setSort] = useState<Sort>((params.get('sort') as Sort) || 'ordine_desc')
   const [editing, setEditing] = useState<Order | 'new' | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
 
   // apertura diretta della modifica da link (es. dalla Dashboard): /ordini?edit=<id>
   const editId = params.get('edit')
@@ -108,9 +107,9 @@ export default function Orders() {
       {rows.length === 0 ? (
         <Empty action={<Button onClick={() => setEditing('new')}>Crea un ordine</Button>}>Nessun ordine in questa vista.</Empty>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {rows.map((o) => (
-            <OrderRow key={o.id} order={o} who={who} expanded={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)} onEdit={() => setEditing(o)} />
+            <OrderCard key={o.id} order={o} who={who} onEdit={() => setEditing(o)} />
           ))}
         </div>
       )}
@@ -120,12 +119,14 @@ export default function Orders() {
   )
 }
 
-function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order; who: string; expanded: boolean; onToggle: () => void; onEdit: () => void }) {
+/** Un ordine: tutte le informazioni e le azioni in un'unica card, ognuna una volta sola */
+function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdit: () => void }) {
   const { filamentById } = useData()
   const { maker } = useMe()
   const markPrinted = usePrintConfirm()
   const rem = remainingPrint(o)
   const profit = o.total - o.cost
+  const toPrint = o.items.filter((i) => !i.printed).length
   const delivery = o.deliveryDate?.toDate()
   const today = new Date()
   today.setHours(0, 0, 0, 0)
@@ -134,109 +135,66 @@ function OrderRow({ order: o, who, expanded, onToggle, onEdit }: { order: Order;
   const dueToday = !!(deliveryDay && isOpen(o) && deliveryDay.getTime() === today.getTime())
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex items-stretch">
-        {/* Clic ovunque per espandere; da tastiera si usa il pulsante col nome del cliente */}
-        <div onClick={onToggle} className="grid min-w-0 flex-1 cursor-pointer gap-x-5 gap-y-2 py-3 pl-4 pr-2 text-left hover:bg-stone-50 sm:grid-cols-[minmax(140px,1fr)_minmax(0,2.2fr)_auto]">
-          <div className="min-w-0">
-            <button type="button" aria-expanded={expanded} className="block max-w-full truncate text-left font-medium">{o.customer}</button>
-            <div className="text-xs text-stone-500">
-              {fmtDate(o.date.toDate())}
-              {rem.minutes > 0 && <> · ⏱ {fmtMinutes(rem.minutes)}</>}
-            </div>
-            <div className={`mt-0.5 text-xs font-medium ${late ? 'text-red-700' : dueToday ? 'text-amber-700' : delivery ? 'text-stone-600' : 'text-stone-400'}`}>
-              {delivery ? `${late ? 'Consegna scaduta' : dueToday ? 'Consegna oggi' : 'Consegna'} · ${fmtDate(delivery)}` : 'Consegna da definire'}
-            </div>
-          </div>
-
-          {/* Un rigo per articolo: chi ce l'ha in carico, cosa, colore, stato modificabile */}
-          <div className="min-w-0">
-          <ul className="space-y-1.5">
-            {o.items.map((i, k) => (
-              <li key={k} className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm ${matchesPerson(i, who) ? '' : 'opacity-40'}`}>
-                <span className="w-28 shrink-0"><PersonChip name={owner(i)} size="sm" /></span>
-                <span className="min-w-0 truncate">
-                  <b className="tabular">{i.qty}×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
-                </span>
-                <ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small />
-                <span className="cursor-default sm:ml-auto" onClick={(e) => e.stopPropagation()}>
-                  <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => markPrinted([{ order: o, index: k }], s, maker)} />
-                </span>
-              </li>
-            ))}
-          </ul>
-          {o.notes && (
-            <p className="mt-2 whitespace-pre-line break-words rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-stone-700">
-              <b className="font-medium">Note:</b> {o.notes}
-            </p>
-          )}
-          </div>
-
-          <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start">
-            <div className="text-right">
-              <div className="font-semibold tabular">{fmtEur(o.total)}</div>
-              <div className={`text-[11px] tabular ${o.paid ? 'text-emerald-700' : 'text-amber-700'}`}>{o.paid ? '✓ Pagato' : 'Da incassare'}</div>
-            </div>
-            <StatusBadge status={o.status} />
+    <article className="card px-4 py-3" aria-label={`Ordine di ${o.customer}`}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="break-words font-semibold">{o.customer}</h2>
+          <div className="flex flex-wrap gap-x-3 text-xs text-stone-500">
+            <span>Ordine {fmtDate(o.date.toDate())}</span>
+            <span className={`font-medium ${late ? 'text-red-700' : dueToday ? 'text-amber-700' : delivery ? 'text-stone-600' : 'text-stone-400'}`}>
+              {delivery ? `${late ? 'Consegna scaduta' : dueToday ? 'Consegna oggi' : 'Consegna'} ${fmtDate(delivery)}` : 'Consegna da definire'}
+            </span>
+            {rem.minutes > 0 && <span>⏱ {fmtMinutes(rem.minutes)} da stampare</span>}
           </div>
         </div>
-        <button onClick={onEdit} title="Modifica ordine" aria-label={`Modifica ordine di ${o.customer}`}
-          className="flex shrink-0 items-center gap-1 border-l border-stone-100 px-3 text-sm text-stone-500 hover:bg-stone-100 hover:text-stone-900">
-          ✎<span className="hidden lg:inline">Modifica</span>
-        </button>
+        <div className="shrink-0 text-right tabular">
+          <div className="font-semibold">{fmtEur(o.total)}</div>
+          <div className="text-[11px] text-stone-500" title={`Costo ${fmtEur(o.cost)}`}>
+            guadagno <span className={profit < 0 ? 'text-red-600' : 'text-emerald-700'}>{fmtEur(profit)}</span>
+          </div>
+        </div>
       </div>
 
-      {expanded && (
-        <div className="border-t border-stone-200 bg-stone-50/60 px-4 py-4">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead className="text-left text-xs text-stone-500">
-                <tr>
-                  <th className="pb-2 font-medium">Articolo</th>
-                  <th className="pb-2 font-medium">Colore</th>
-                  <th className="pb-2 text-right font-medium">Q.tà</th>
-                  <th className="pb-2 text-right font-medium">Totale</th>
-                  <th className="pb-2 pl-4 font-medium">In carico a</th>
-                  <th className="pb-2 text-right font-medium">Stampa</th>
-                </tr>
-              </thead>
-              <tbody>
-                {o.items.map((i, idx) => (
-                  <tr key={idx} className="border-t border-stone-200">
-                    <td className="py-2">{i.name} <span className="text-stone-500">{i.format}</span>{!i.packaging && <span className="ml-1 text-xs text-stone-400">(senza confezione)</span>}</td>
-                    <td className="py-2"><ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small /></td>
-                    <td className="py-2 text-right tabular">{i.qty}</td>
-                    <td className="py-2 text-right tabular">{fmtEur(itemTotal(i))}</td>
-                    <td className="py-2 pl-4">
-                      <AssigneeSelect className="w-40 py-1 text-xs" value={i.assignee ?? i.printedBy} onChange={(v) => setItemAssignee(o, idx, v)} />
-                    </td>
-                    <td className="py-2 text-right">
-                      <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => markPrinted([{ order: o, index: idx }], s, maker)} />
-                      {i.printed && i.printedBy && <div className="mt-0.5 text-[11px] text-stone-500">da {i.printedBy}</div>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-stone-600">
-            <span>Costo {fmtEur(o.cost)}</span>
-            <span className={profit < 0 ? 'text-red-600' : 'text-emerald-700'}>Guadagno <b>{fmtEur(profit)}</b></span>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <select className="input w-auto" value={o.status} onChange={(e) => updateOrder(o.id, { status: e.target.value as OrderStatus })}>
-              {STATUS_ORDER.map((st) => <option key={st} value={st}>{STATUS_LABEL[st]}</option>)}
-            </select>
-            {o.items.some((i) => !i.printed) && (
-              <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), 'stampato', maker)}>Segna tutto stampato</Button>
-            )}
-            <Button variant="secondary" size="sm" onClick={() => updateOrder(o.id, { paid: !o.paid })}>{o.paid ? 'Segna non pagato' : '€ Segna pagato'}</Button>
-            {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}
-            <Button variant="secondary" size="sm" className="ml-auto" onClick={onEdit}>✎ Modifica ordine</Button>
-          </div>
-        </div>
+      <ul className="mt-2 divide-y divide-stone-100 border-y border-stone-100">
+        {o.items.map((i, k) => (
+          <li key={k} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm ${matchesPerson(i, who) ? '' : 'opacity-40'}`}>
+            <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 lg:flex-1 lg:basis-0">
+              <span className="min-w-0 break-words">
+                <b className="tabular">{i.qty}×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
+              </span>
+              <ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small />
+              {!i.packaging && <span className="text-[11px] text-stone-500">senza confezione</span>}
+              {o.items.length > 1 && <span className="text-xs text-stone-500 tabular">{fmtEur(itemTotal(i))}</span>}
+            </div>
+            <AssigneeSelect className={`w-36! py-1! text-xs! ${owner(i) ? '' : 'text-amber-700'}`} value={owner(i)} onChange={(v) => setItemAssignee(o, k, v)} />
+            <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => markPrinted([{ order: o, index: k }], s, maker)} />
+          </li>
+        ))}
+      </ul>
+
+      {o.notes && (
+        <p className="mt-2 whitespace-pre-line break-words rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-stone-700">
+          <b className="font-medium">Note:</b> {o.notes}
+        </p>
       )}
-    </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <select aria-label="Stato dell'ordine" value={o.status} onChange={(e) => updateOrder(o.id, { status: e.target.value as OrderStatus })}
+          className={`cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium ring-1 ring-inset ${statusStyle[o.status]}`}>
+          {STATUS_ORDER.map((st) => <option key={st} value={st} className="bg-white text-stone-900">{STATUS_LABEL[st]}</option>)}
+        </select>
+        <select aria-label="Pagamento" value={o.paid ? 'si' : 'no'} onChange={(e) => updateOrder(o.id, { paid: e.target.value === 'si' })}
+          className={`cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium ring-1 ring-inset ${o.paid ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-white text-amber-700 ring-stone-300'}`}>
+          <option value="no" className="bg-white text-stone-900">€ Da incassare</option>
+          <option value="si" className="bg-white text-stone-900">✓ Pagato</option>
+        </select>
+        {toPrint > 1 && (
+          <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), 'stampato', maker)}>Tutto stampato</Button>
+        )}
+        {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={onEdit} aria-label={`Modifica ordine di ${o.customer}`}>✎ Modifica</Button>
+      </div>
+    </article>
   )
 }
 

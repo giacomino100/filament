@@ -96,7 +96,7 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
   )
 }
 
-const statusStyle: Record<OrderStatus, string> = {
+export const statusStyle: Record<OrderStatus, string> = {
   da_stampare: 'bg-amber-50 text-amber-800 ring-amber-200',
   in_stampa: 'bg-sky-50 text-sky-800 ring-sky-200',
   pronto: 'bg-violet-50 text-violet-800 ring-violet-200',
