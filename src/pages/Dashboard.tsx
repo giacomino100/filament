@@ -101,7 +101,7 @@ export default function Dashboard() {
         <section className="card p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-semibold">Ordini aperti</h2>
-            <Link to="/ordini" className="text-xs text-stone-500 underline">Tutti</Link>
+            <Link to="/ordini?f=aperti" className="text-xs text-stone-500 underline">Tutti</Link>
           </div>
           {k.open.length === 0 ? <p className="text-sm text-stone-500">Nessun ordine aperto.</p> : (
             <ul className="divide-y divide-stone-100">

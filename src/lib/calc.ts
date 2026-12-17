@@ -1,4 +1,4 @@
-import type { Filament, Order, OrderItem, Product, Settings } from '../types'
+import type { Filament, Order, OrderItem, OrderStatus, Product, Settings } from '../types'
 
 export const costPerGram = (f?: Filament) => (f && f.spoolWeightG > 0 ? f.spoolCost / f.spoolWeightG : 0)
 
@@ -31,6 +31,16 @@ export function orderTotals(items: OrderItem[]) {
   const total = items.reduce((a, i) => a + itemTotal(i), 0)
   const cost = items.reduce((a, i) => a + itemCost(i), 0)
   return { total, cost, profit: total - cost }
+}
+
+/**
+ * Stato dell'ordine ricavato dai suoi articoli. Solo "consegnato" e "annullato"
+ * sono decisi a mano sull'intero ordine e restano come sono.
+ */
+export function orderStatus(current: OrderStatus, items: OrderItem[]): OrderStatus {
+  if (current === 'consegnato' || current === 'annullato') return current
+  if (items.length && items.every((i) => i.printed)) return 'pronto'
+  return items.some((i) => i.printed || i.printing) ? 'in_stampa' : 'da_stampare'
 }
 
 export const isOpen = (o: Order) => o.status !== 'consegnato' && o.status !== 'annullato'

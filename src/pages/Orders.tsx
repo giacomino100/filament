@@ -1,22 +1,25 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Timestamp } from 'firebase/firestore'
 import { useSearchParams } from 'react-router-dom'
-import { deleteOrder, saveOrder, setItemAssignee, updateOrder, useData } from '../data'
+import { deleteOrder, saveOrder, updateOrder, useData } from '../data'
 import { useMe } from '../me'
-import { AssigneeSelect, NONE, PersonFilter, matchesPerson, owner } from '../components/people'
+import { AssigneeSelect, NONE, PersonFilter, matchesPerson } from '../components/people'
+import { DeliveryLabel, ItemControls } from '../components/orderItem'
 import { usePrintConfirm } from '../components/usePrintConfirm'
-import { isOpen, itemTotal, orderTotals, productCost, remainingPrint } from '../lib/calc'
+import { isOpen, itemTotal, orderStatus, orderTotals, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
-import { STATUS_LABEL, STATUS_ORDER, itemState, type Order, type OrderItem, type OrderStatus } from '../types'
-import { Button, ColorChip, Empty, Field, ItemStateControl, Modal, PageHeader, SearchInput, Segmented, confirmAsk, statusStyle } from '../components/ui'
+import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatus } from '../types'
+import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
 
 type Filter = 'aperti' | 'tutti' | 'da_incassare' | OrderStatus
+/** Vista iniziale della pagina */
+const DEFAULT_FILTER: Filter = 'da_stampare'
 type Sort = 'ordine_desc' | 'consegna_asc' | 'consegna_desc'
 
 export default function Orders() {
   const { orders } = useData()
   const [params, setParams] = useSearchParams()
-  const [filter, setFilter] = useState<Filter>((params.get('f') as Filter) || 'aperti')
+  const [filter, setFilter] = useState<Filter>((params.get('f') as Filter) || DEFAULT_FILTER)
   const [q, setQ] = useState(params.get('q') ?? '')
   const [who, setWho] = useState(params.get('chi') ?? '')
   const [sort, setSort] = useState<Sort>((params.get('sort') as Sort) || 'ordine_desc')
@@ -56,7 +59,7 @@ export default function Orders() {
   const sum = orderTotals(rows.filter((o) => o.status !== 'annullato').flatMap((o) => o.items))
   const syncParams = (f: Filter, w: string, s: Sort) => {
     const p: Record<string, string> = {}
-    if (f !== 'aperti') p.f = f
+    if (f !== DEFAULT_FILTER) p.f = f
     if (w) p.chi = w
     if (s !== 'ordine_desc') p.sort = s
     setParams(p, { replace: true })
@@ -83,8 +86,8 @@ export default function Orders() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="w-full sm:w-72"><SearchInput value={q} onChange={setQ} placeholder="Cerca cliente, prodotto, colore…" /></div>
         <Segmented value={filter} onChange={changeFilter} options={[
-          { value: 'aperti', label: 'Aperti' },
           { value: 'da_stampare', label: STATUS_LABEL.da_stampare },
+          { value: 'aperti', label: 'Aperti' },
           { value: 'pronto', label: 'Pronti' },
           { value: 'da_incassare', label: 'Da incassare' },
           { value: 'consegnato', label: 'Consegnati' },
@@ -127,23 +130,29 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
   const rem = remainingPrint(o)
   const profit = o.total - o.cost
   const toPrint = o.items.filter((i) => !i.printed).length
-  const delivery = o.deliveryDate?.toDate()
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const deliveryDay = delivery ? new Date(delivery.getFullYear(), delivery.getMonth(), delivery.getDate()) : null
-  const late = !!(deliveryDay && isOpen(o) && deliveryDay < today)
-  const dueToday = !!(deliveryDay && isOpen(o) && deliveryDay.getTime() === today.getTime())
 
   return (
     <article className="card px-4 py-3" aria-label={`Ordine di ${o.customer}`}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="break-words font-semibold">{o.customer}</h2>
-          <div className="flex flex-wrap gap-x-3 text-xs text-stone-500">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <h2 className="mr-1 break-words font-semibold">{o.customer}</h2>
+            <StatusBadge status={o.status} />
+            <select aria-label="Pagamento" value={o.paid ? 'si' : 'no'} onChange={(e) => updateOrder(o.id, { paid: e.target.value === 'si' })}
+              className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-medium ring-1 ring-inset ${o.paid ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-white text-amber-700 ring-stone-300'}`}>
+              <option value="no" className="bg-white text-stone-900">€ Da incassare</option>
+              <option value="si" className="bg-white text-stone-900">✓ Pagato</option>
+            </select>
+            {toPrint > 1 && (
+              <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), 'stampato', maker)}>Tutto stampato</Button>
+            )}
+            {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}
+            {!isOpen(o) && <Button variant="secondary" size="sm" onClick={() => updateOrder(o.id, { status: orderStatus('da_stampare', o.items) })}>↺ Riapri</Button>}
+            <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Modifica ordine di ${o.customer}`}>✎ Modifica</Button>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-stone-500">
             <span>Ordine {fmtDate(o.date.toDate())}</span>
-            <span className={`font-medium ${late ? 'text-red-700' : dueToday ? 'text-amber-700' : delivery ? 'text-stone-600' : 'text-stone-400'}`}>
-              {delivery ? `${late ? 'Consegna scaduta' : dueToday ? 'Consegna oggi' : 'Consegna'} ${fmtDate(delivery)}` : 'Consegna da definire'}
-            </span>
+            <DeliveryLabel order={o} />
             {rem.minutes > 0 && <span>⏱ {fmtMinutes(rem.minutes)} da stampare</span>}
           </div>
         </div>
@@ -163,11 +172,9 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
                 <b className="tabular">{i.qty}×</b> {i.name}{i.format && i.format !== 'Unico' ? ` ${i.format}` : ''}
               </span>
               <ColorChip filament={filamentById.get(i.filamentId)} name={i.color} small />
-              {!i.packaging && <span className="text-[11px] text-stone-500">senza confezione</span>}
               {o.items.length > 1 && <span className="text-xs text-stone-500 tabular">{fmtEur(itemTotal(i))}</span>}
             </div>
-            <AssigneeSelect className={`w-36! py-1! text-xs! ${owner(i) ? '' : 'text-amber-700'}`} value={owner(i)} onChange={(v) => setItemAssignee(o, k, v)} />
-            <ItemStateControl label={`${i.name} ${i.color}`} value={itemState(i)} onChange={(s) => markPrinted([{ order: o, index: k }], s, maker)} />
+            <ItemControls order={o} index={k} />
           </li>
         ))}
       </ul>
@@ -177,23 +184,6 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
           <b className="font-medium">Note:</b> {o.notes}
         </p>
       )}
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <select aria-label="Stato dell'ordine" value={o.status} onChange={(e) => updateOrder(o.id, { status: e.target.value as OrderStatus })}
-          className={`cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium ring-1 ring-inset ${statusStyle[o.status]}`}>
-          {STATUS_ORDER.map((st) => <option key={st} value={st} className="bg-white text-stone-900">{STATUS_LABEL[st]}</option>)}
-        </select>
-        <select aria-label="Pagamento" value={o.paid ? 'si' : 'no'} onChange={(e) => updateOrder(o.id, { paid: e.target.value === 'si' })}
-          className={`cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium ring-1 ring-inset ${o.paid ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-white text-amber-700 ring-stone-300'}`}>
-          <option value="no" className="bg-white text-stone-900">€ Da incassare</option>
-          <option value="si" className="bg-white text-stone-900">✓ Pagato</option>
-        </select>
-        {toPrint > 1 && (
-          <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), 'stampato', maker)}>Tutto stampato</Button>
-        )}
-        {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={onEdit} aria-label={`Modifica ordine di ${o.customer}`}>✎ Modifica</Button>
-      </div>
     </article>
   )
 }
@@ -344,12 +334,15 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
       </div>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-3">
-        <Field label="Stato">
-          <select className="input" value={status} onChange={(e) => setStatus(e.target.value as OrderStatus)}>
-            {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-          </select>
-        </Field>
-        <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />Pagato</label>
+        {/* Gli altri stati seguono gli articoli: qui si decide solo se l'ordine è chiuso */}
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm sm:col-span-3">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />Pagato</label>
+          {(['consegnato', 'annullato'] as const).map((s) => (
+            <label key={s} className="flex items-center gap-2">
+              <input type="checkbox" checked={status === s} onChange={(e) => setStatus(e.target.checked ? s : 'da_stampare')} />{STATUS_LABEL[s]}
+            </label>
+          ))}
+        </div>
         <Field label="Note" className="sm:col-span-3"><textarea className="input min-h-14" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </div>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}

@@ -1,212 +1,198 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { setItemsAssignee, useData } from '../data'
+import { useData } from '../data'
 import { usePrintConfirm } from '../components/usePrintConfirm'
 import { useMe } from '../me'
-import { PersonChip, PersonFilter, matchesPerson, owner } from '../components/people'
+import { DeliveryLabel, ItemControls } from '../components/orderItem'
+import { PersonFilter, matchesPerson } from '../components/people'
 import { isOpen } from '../lib/calc'
-import { fmtDate, fmtGrams, fmtMinutes } from '../lib/format'
-import type { Filament, Order } from '../types'
+import { fmtGrams, fmtMinutes } from '../lib/format'
+import { itemState, type Filament, type ItemState, type Order, type OrderItem } from '../types'
 import { Button, ColorChip, Empty, PageHeader, Stat } from '../components/ui'
 
-type Target = { order: Order; index: number }
+interface Row { order: Order; index: number; item: OrderItem }
+/** Righe dello stesso prodotto, da stampare insieme */
+interface Lot { key: string; title: string; rows: Row[] }
+interface Group { filamentId: string; filament?: Filament; color: string; lots: Lot[]; rows: Row[] }
 
-/** Parte di un lotto che appartiene a un singolo ordine */
-interface Job {
-  key: string
-  customer: string
-  qty: number
-  minutes: number
-  grams: number
-  order: Order
-  targets: Target[]
-}
-interface Batch {
-  key: string
-  productId: string
-  assignee: string
-  name: string
-  format: string
-  qty: number
-  minutes: number
-  grams: number
-  oldest: Date
-  targets: Target[]
-  jobs: Job[]
-}
-interface Group {
-  filamentId: string
-  filament?: Filament
-  color: string
-  batches: Batch[]
-  minutes: number
-  grams: number
-  oldest: Date
+const total = (rows: Row[], f: (i: OrderItem) => number) => rows.reduce((a, r) => a + f(r.item) * r.item.qty, 0)
+const pieces = (rows: Row[]) => total(rows, () => 1)
+const minutes = (rows: Row[]) => total(rows, (i) => i.printMinutes)
+const grams = (rows: Row[]) => total(rows, (i) => i.grams)
+
+const itemTitle = (i: Pick<OrderItem, 'name' | 'format'>) => (i.format && i.format !== 'Unico' ? `${i.name} ${i.format}` : i.name)
+
+/** Stesso prodotto: il nome serve per gli articoli vecchi senza codice o con codice riusato */
+const productKey = (i: OrderItem) => `${i.productId}|${itemTitle(i)}`
+
+/** Prima le consegne più vicine; senza data di consegna in fondo, dall'ordine più vecchio */
+const byUrgency = (a: Row, b: Row) => {
+  const da = a.order.deliveryDate?.toMillis() ?? Infinity
+  const db = b.order.deliveryDate?.toMillis() ?? Infinity
+  return da === db ? a.order.date.toMillis() - b.order.date.toMillis() : da - db
 }
 
 /**
- * Coda ottimizzata: articoli da stampare raggruppati per filamento (meno cambi bobina),
- * e dentro ogni colore pezzi identici accorpati in un unico lotto.
- * I gruppi sono ordinati dall'ordine più vecchio in attesa (chi aspetta da più tempo esce prima).
+ * Raggruppa per filamento (meno cambi bobina) e, dentro ogni colore, per prodotto.
+ * Le righe arrivano già in ordine di urgenza: gruppi e lotti seguono la loro riga più urgente.
  */
+function groupRows(rows: Row[], filamentById: Map<string, Filament>): Group[] {
+  const groups = new Map<string, Group>()
+  for (const r of [...rows].sort(byUrgency)) {
+    const { filamentId, color } = r.item
+    const key = productKey(r.item)
+    let g = groups.get(filamentId)
+    if (!g) groups.set(filamentId, g = { filamentId, filament: filamentById.get(filamentId), color, lots: [], rows: [] })
+    let lot = g.lots.find((x) => x.key === key)
+    if (!lot) g.lots.push(lot = { key, title: itemTitle(r.item), rows: [] })
+    lot.rows.push(r)
+    g.rows.push(r)
+  }
+  return [...groups.values()]
+}
+
+/** Coda di stampa: cosa è in stampa adesso e cosa resta da stampare, secondo lo stato di ogni articolo */
 export default function PrintQueue() {
   const { orders, filamentById } = useData()
-  const { maker } = useMe()
   const [who, setWho] = useState('')
-  const markPrinted = usePrintConfirm()
-  const [busy, setBusy] = useState<string | null>(null)
 
-  const groups = useMemo(() => {
-    const g = new Map<string, Group>()
-    for (const o of orders) {
-      if (!isOpen(o)) continue
-      const d = o.date.toDate()
-      o.items.forEach((it, index) => {
-        if (it.printed || !matchesPerson(it, who)) return
-        const grp = g.get(it.filamentId) ?? {
-          filamentId: it.filamentId, filament: filamentById.get(it.filamentId), color: it.color,
-          batches: [], minutes: 0, grams: 0, oldest: d,
-        }
-        g.set(it.filamentId, grp)
-        // lotto = stesso prodotto, stesso colore, stessa persona
-        const key = `${it.productId}|${owner(it)}`
-        let b = grp.batches.find((x) => x.key === key)
-        if (!b) {
-          b = { key, productId: it.productId, assignee: owner(it), name: it.name, format: it.format, qty: 0, minutes: 0, grams: 0, oldest: d, targets: [], jobs: [] }
-          grp.batches.push(b)
-        }
-        b.qty += it.qty
-        b.minutes += it.printMinutes * it.qty
-        b.grams += it.grams * it.qty
-        b.targets.push({ order: o, index })
-        const jobKey = o.id
-        let job = b.jobs.find((x) => x.key === jobKey)
-        if (!job) {
-          job = { key: jobKey, customer: o.customer, qty: 0, minutes: 0, grams: 0, order: o, targets: [] }
-          b.jobs.push(job)
-        }
-        job.qty += it.qty
-        job.minutes += it.printMinutes * it.qty
-        job.grams += it.grams * it.qty
-        job.targets.push({ order: o, index })
-        if (d < b.oldest) b.oldest = d
-        grp.minutes += it.printMinutes * it.qty
-        grp.grams += it.grams * it.qty
-        if (d < grp.oldest) grp.oldest = d
-      })
-    }
-    const list = [...g.values()]
-    list.forEach((x) => {
-      x.batches.sort((a, b) => +a.oldest - +b.oldest)
-      x.batches.forEach((b) => b.jobs.sort((a, c) => +a.order.date.toDate() - +c.order.date.toDate()))
-    })
-    return list.sort((a, b) => +a.oldest - +b.oldest)
-  }, [orders, filamentById, who])
+  const { printing, waiting } = useMemo(() => {
+    const rows = orders.filter(isOpen)
+      .flatMap((order) => order.items.map((item, index) => ({ order, index, item })))
+      .filter((r) => matchesPerson(r.item, who))
+    const inState = (s: ItemState) => rows.filter((r) => itemState(r.item) === s)
+    return { printing: inState('in_stampa'), waiting: inState('da_stampare') }
+  }, [orders, who])
+  const printingGroups = useMemo(() => groupRows(printing, filamentById), [printing, filamentById])
+  const waitingGroups = useMemo(() => groupRows(waiting, filamentById), [waiting, filamentById])
 
-  const totMin = groups.reduce((a, g) => a + g.minutes, 0)
-  const totPieces = groups.reduce((a, g) => a + g.batches.reduce((b, x) => b + x.qty, 0), 0)
-  const shortages = groups.filter((g) => g.filament && g.grams > g.filament.stockG)
-
-  const mark = async (key: string, targets: Target[]) => {
-    setBusy(key)
-    try { await markPrinted(targets, 'stampato', maker) } finally { setBusy(null) }
-  }
-  const take = async (key: string, targets: Target[]) => {
-    if (!maker) return
-    setBusy(key)
-    try { await setItemsAssignee(targets, maker) } finally { setBusy(null) }
-  }
+  // Il magazzino si scala solo a stampa finita: quello che è in stampa è già impegnato
+  const reserved = new Map(printingGroups.map((g) => [g.filamentId, grams(g.rows)]))
+  const missing = groupRows([...printing, ...waiting], filamentById)
+    .filter((g) => g.filament && grams(g.rows) > g.filament.stockG).map((g) => g.filament!.name)
 
   return (
     <>
-      <PageHeader
-        title="Coda di stampa"
-        subtitle="Raggruppata per colore per ridurre i cambi di filamento; i pezzi uguali sono accorpati in lotti."
-      />
+      <PageHeader title="Coda di stampa" subtitle="Raggruppata per colore, con le consegne più vicine in alto." />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-stone-500">In carico a</span>
         <PersonFilter value={who} onChange={setWho} />
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Pezzi da stampare" value={totPieces} />
-        <Stat label="Tempo macchina" value={fmtMinutes(totMin)} />
-        <Stat label="Cambi di filamento" value={Math.max(0, groups.length - 1)} sub={`${groups.length} colori`} />
-        <Stat label="Filamento mancante" value={shortages.length} tone={shortages.length ? 'warn' : 'good'} sub={shortages.length ? shortages.map((s) => s.color).join(', ') : 'Scorte sufficienti'} />
-      </div>
-
-      {groups.length === 0 ? (
-        <Empty action={<Link to="/ordini" className="text-sm underline">Vai agli ordini</Link>}>🎉 Niente da stampare: la coda è vuota.</Empty>
+      {printing.length + waiting.length === 0 ? (
+        <Empty action={<Link to="/ordini?f=aperti" className="text-sm underline">Vai agli ordini</Link>}>🎉 Niente da stampare: la coda è vuota.</Empty>
       ) : (
-        <ol className="space-y-4">
-          {groups.map((g, gi) => {
+        <>
+          <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <Stat label="In stampa" value={`${pieces(printing)} pz`} sub={fmtMinutes(minutes(printing))} />
+            <Stat label="Da stampare" value={`${pieces(waiting)} pz`} sub={fmtMinutes(minutes(waiting))} />
+            <div className="col-span-2 lg:col-span-1">
+              <Stat label="Filamento" value={missing.length ? 'Non basta' : 'Sufficiente'} tone={missing.length ? 'warn' : 'good'} sub={missing.length ? missing.join(', ') : 'Per tutta la coda'} />
+            </div>
+          </div>
+          {waiting.length > 0 && <Summary rows={waiting} />}
+          <div className="space-y-8">
+            <Section title="◐ In stampa adesso" empty="Nessun oggetto in stampa." next="stampato" nextLabel="Tutti stampati" groups={printingGroups} />
+            <Section title="○ Da stampare" empty="Niente in attesa: è già tutto in stampa." next="in_stampa" nextLabel="Tutti in stampa" groups={waitingGroups} reserved={reserved} />
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+/** Riepilogo: quanti pezzi di ogni prodotto restano da stampare, e in quali colori */
+function Summary({ rows }: { rows: Row[] }) {
+  const { filamentById } = useData()
+  const products = new Map<string, Row[]>()
+  for (const r of rows) products.set(productKey(r.item), [...(products.get(productKey(r.item)) ?? []), r])
+  const list = [...products.values()].sort((a, b) => pieces(b) - pieces(a))
+  return (
+    <section className="card mb-8 px-4 py-3">
+      <h2 className="font-semibold">Riepilogo oggetti da stampare</h2>
+      <ul className="mt-1 divide-y divide-stone-100">
+        {list.map((rs) => {
+          const colors = new Map<string, Row[]>()
+          for (const r of rs) colors.set(r.item.filamentId, [...(colors.get(r.item.filamentId) ?? []), r])
+          return (
+            <li key={productKey(rs[0].item)} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
+              <span className="min-w-0 basis-full break-words sm:basis-64"><b className="tabular">{pieces(rs)}×</b> {itemTitle(rs[0].item)}</span>
+              <span className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
+                {[...colors].sort(([, a], [, b]) => pieces(b) - pieces(a)).map(([id, cs]) => (
+                  <span key={id} className="inline-flex items-center gap-1 text-xs">
+                    <b className="tabular">{pieces(cs)}×</b><ColorChip filament={filamentById.get(id)} name={cs[0].item.color} small />
+                  </span>
+                ))}
+              </span>
+              <span className="text-xs text-stone-500 tabular">{fmtMinutes(minutes(rs))}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** Oggetti nello stesso stato; `next` è lo stato successivo, per spostare più righe insieme */
+function Section({ title, empty, next, nextLabel, groups, reserved }: {
+  title: string; empty: string; next: ItemState; nextLabel: string; groups: Group[]; reserved?: Map<string, number>
+}) {
+  const { maker } = useMe()
+  const changeState = usePrintConfirm()
+  return (
+    <section>
+      <h2 className="mb-3 font-semibold">{title}</h2>
+      {groups.length === 0 ? <p className="card px-4 py-5 text-sm text-stone-500">{empty}</p> : (
+        <ol className="space-y-3">
+          {groups.map((g) => {
             const stock = g.filament?.stockG ?? 0
-            const short = g.filament && g.grams > stock
+            const inUse = reserved?.get(g.filamentId) ?? 0
+            const short = !!g.filament && grams(g.rows) + inUse > stock
             return (
               <li key={g.filamentId} className="card overflow-hidden">
-                <div className="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-stone-50 px-4 py-3">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-stone-900 text-xs font-semibold text-white">{gi + 1}</span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs text-stone-600">
                   <ColorChip filament={g.filament} name={g.color} />
-                  <span className="text-sm text-stone-600">⏱ {fmtMinutes(g.minutes)}</span>
-                  <span className={`text-sm ${short ? 'font-medium text-amber-700' : 'text-stone-600'}`}>
-                    {short ? '⚠ ' : ''}{fmtGrams(g.grams)} servono · {fmtGrams(stock)} in magazzino
+                  <span className="tabular">{pieces(g.rows)} pz · {fmtMinutes(minutes(g.rows))}</span>
+                  <span className={`tabular ${short ? 'font-medium text-amber-700' : ''}`}>
+                    {short && '⚠ '}{fmtGrams(grams(g.rows))} su {fmtGrams(stock)} in magazzino{inUse > 0 && `, ${fmtGrams(inUse)} già in stampa`}
                   </span>
-                  <span className="ml-auto text-xs text-stone-500">in attesa dal {fmtDate(g.oldest)}</span>
                 </div>
-                <ul className="divide-y divide-stone-100">
-                  {g.batches.map((b) => (
-                    <li key={b.key} className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                        <span className="w-28 shrink-0"><PersonChip name={b.assignee} /></span>
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium"><span className="tabular">{b.qty}×</span> {b.name} <span className="font-normal text-stone-500">{b.format}</span></div>
-                          <div className="text-xs text-stone-500">{b.jobs.length} {b.jobs.length === 1 ? 'cliente' : 'clienti'}</div>
+                <div className="divide-y divide-stone-200">
+                  {g.lots.map((lot) => (
+                    <div key={lot.key} className="px-4 py-1.5">
+                      {lot.rows.length > 1 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5">
+                          <span className="text-sm font-semibold"><span className="tabular">{pieces(lot.rows)}×</span> {lot.title} in totale</span>
+                          <Button variant="secondary" size="sm" onClick={() => changeState(lot.rows, next, maker)}>{nextLabel}</Button>
                         </div>
-                        <div className="text-right text-xs text-stone-500 tabular">
-                          <div>{fmtMinutes(b.minutes)}</div>
-                          <div>{fmtGrams(b.grams)}</div>
-                        </div>
-                        <Button size="sm" disabled={busy === `${g.filamentId}|${b.key}|all`} onClick={() => mark(`${g.filamentId}|${b.key}|all`, b.targets)}>Tutto stampato</Button>
-                      </div>
-                      <ul className="mt-3 divide-y divide-stone-100 border-t border-stone-200 sm:ml-32">
-                        {b.jobs.map((job) => {
-                          const delivery = job.order.deliveryDate?.toDate()
-                          const jobKey = `${g.filamentId}|${b.key}|${job.key}`
-                          const takeKey = `${jobKey}|take`
-                          return (
-                            <li key={job.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-                              <div className="min-w-0 flex-1">
-                                <Link className="font-medium hover:underline" to={`/ordini?edit=${job.order.id}`}>{job.customer}</Link>
-                                {job.targets.some(({ order, index }) => order.items[index].printing) && <span className="ml-2 text-[11px] font-medium text-sky-800">◐ In stampa</span>}
-                                <div className="text-xs text-stone-500">
-                                  <span className="tabular">{job.qty}×</span> {b.name}
-                                  <span> · ordine {fmtDate(job.order.date.toDate())}</span>
-                                  <span> · {delivery ? `consegna ${fmtDate(delivery)}` : 'consegna da definire'}</span>
-                                </div>
+                      )}
+                      <ul className="divide-y divide-stone-100">
+                        {lot.rows.map((r) => (
+                          <li key={`${r.order.id}|${r.index}`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
+                            <div className="min-w-0 basis-full lg:flex-1 lg:basis-0">
+                              <div className="break-words text-sm">
+                                <b className="tabular">{r.item.qty}×</b> {lot.title} <span className="text-stone-500">per</span>{' '}
+                                <Link className="font-medium hover:underline" to={`/ordini?edit=${r.order.id}`} title="Modifica ordine">{r.order.customer}</Link>
                               </div>
-                              <div className="shrink-0 text-right text-xs text-stone-500 tabular">
-                                <div>{fmtMinutes(job.minutes)}</div>
-                                <div>{fmtGrams(job.grams)}</div>
+                              <div className="flex flex-wrap gap-x-3 text-xs text-stone-500">
+                                <DeliveryLabel order={r.order} />
+                                <span className="tabular">{fmtMinutes(minutes([r]))} · {fmtGrams(grams([r]))}</span>
                               </div>
-                              {!b.assignee && (
-                                <Button variant="secondary" size="sm" disabled={!maker || busy === takeKey}
-                                  title={maker ? `Assegna questa stampa a ${maker}` : 'Collega il tuo account a un nome del team nelle Impostazioni'}
-                                  onClick={() => take(takeKey, job.targets)}>Prendi in carico</Button>
-                              )}
-                              <Button variant="secondary" size="sm" disabled={busy === jobKey} onClick={() => mark(jobKey, job.targets)}>Fatto</Button>
-                            </li>
-                          )
-                        })}
+                              {r.order.notes && <p className="mt-1 whitespace-pre-line break-words text-xs text-stone-700"><b className="font-medium">Note:</b> {r.order.notes}</p>}
+                            </div>
+                            <ItemControls order={r.order} index={r.index} />
+                          </li>
+                        ))}
                       </ul>
-                    </li>
+                    </div>
                   ))}
-                </ul>
+                </div>
               </li>
             )
           })}
         </ol>
       )}
-    </>
+    </section>
   )
 }

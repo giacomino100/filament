@@ -4,8 +4,8 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
-import { DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type Order, type OrderItem, type OrderStatus, type Product, type Settings } from './types'
-import { orderTotals } from './lib/calc'
+import { DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type Order, type OrderItem, type Product, type Settings } from './types'
+import { orderStatus, orderTotals } from './lib/calc'
 import { deletePhotoFile } from './lib/photos'
 
 interface Data {
@@ -22,13 +22,14 @@ interface Data {
 const Ctx = createContext<Data | null>(null)
 
 /**
- * Ordini messi "In stampa" per intero, senza stato sui singoli articoli:
- * tutti gli articoli risultano in stampa.
+ * Lo stato dell'ordine segue sempre gli articoli. Gli ordini vecchi messi "In stampa"
+ * per intero, senza stato sui singoli articoli, hanno tutti gli articoli in stampa.
  */
-const withItemStates = (o: Order): Order =>
-  o.status === 'in_stampa' && !o.items.some((i) => i.printed || i.printing)
-    ? { ...o, items: o.items.map((i) => ({ ...i, printing: true })) }
-    : o
+const withStatus = (o: Order): Order => {
+  const legacy = o.status === 'in_stampa' && !o.items.some((i) => i.printed || i.printing)
+  const items = legacy ? o.items.map((i) => ({ ...i, printing: true })) : o.items
+  return { ...o, items, status: orderStatus(o.status, items) }
+}
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const [filaments, setFilaments] = useState<Filament[] | null>(null)
@@ -48,7 +49,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       onSnapshot(query(collection(db, 'products'), orderBy('name')), (s) =>
         setProducts(s.docs.map((d) => ({ photos: [], filamentIds: [], notes: '', active: true, id: d.id, ...d.data() }) as unknown as Product)), fail('products')),
       onSnapshot(query(collection(db, 'orders'), orderBy('date', 'desc')), (s) =>
-        setOrders(s.docs.map((d) => withItemStates({ id: d.id, ...d.data() } as Order))), fail('orders')),
+        setOrders(s.docs.map((d) => withStatus({ id: d.id, ...d.data() } as Order))), fail('orders')),
       onSnapshot(doc(db, 'settings', 'app'), (s) => setSettings({ ...DEFAULT_SETTINGS, ...(s.data() as Partial<Settings>) }), fail('settings')),
     ]
     return () => unsubs.forEach((u) => u())
@@ -126,6 +127,7 @@ export async function saveOrder(o: Omit<Order, 'id' | 'total' | 'cost'> & { id?:
       // senza data di consegna il campo va tolto (il merge lo lascerebbe)
       deliveryDate: data.deliveryDate ?? deleteField(),
       items: data.items.map(clean),
+      status: orderStatus(data.status, data.items),
       total: totals.total,
       cost: totals.cost,
       updatedAt: serverTimestamp(),
@@ -146,13 +148,6 @@ export const deleteOrder = (id: string) => deleteDoc(doc(db, 'orders', id))
 
 export const updateOrder = (id: string, patch: Partial<Order>) =>
   setDoc(doc(db, 'orders', id), { ...patch, updatedAt: serverTimestamp() }, { merge: true })
-
-function autoStatus(status: OrderStatus, items: OrderItem[]): OrderStatus {
-  if (status === 'consegnato' || status === 'annullato') return status
-  const done = items.filter((i) => i.printed).length
-  if (done === items.length && items.length) return 'pronto'
-  return done > 0 || items.some((i) => i.printing) ? 'in_stampa' : 'da_stampare'
-}
 
 /**
  * Cambia lo stato di alcuni articoli (anche di ordini diversi) e aggiorna
@@ -191,7 +186,7 @@ export async function setItemsState(
   for (const { order, items } of byOrder.values()) {
     batch.update(doc(db, 'orders', order.id), {
       items: items.map(clean),
-      status: autoStatus(order.status, items),
+      status: orderStatus(order.status, items),
       updatedAt: serverTimestamp(),
     })
   }
@@ -219,24 +214,17 @@ export async function setItemAssignee(order: Order, index: number, assignee: str
   await updateOrder(order.id, { items })
 }
 
-/** Assegna più articoli (anche di ordini diversi) alla stessa persona */
-export async function setItemsAssignee(targets: { order: Order; index: number }[], assignee: string) {
-  const byOrder = new Map<string, { order: Order; indexes: Set<number> }>()
-  for (const { order, index } of targets) {
-    const entry = byOrder.get(order.id) ?? { order, indexes: new Set<number>() }
-    entry.indexes.add(index)
-    byOrder.set(order.id, entry)
-  }
-  const batch = writeBatch(db)
-  for (const { order, indexes } of byOrder.values()) {
-    const items = order.items.map((i, k) => {
-      if (!indexes.has(k)) return clean({ ...i })
-      const { assignee: _old, ...rest } = i
-      return clean(assignee ? { ...rest, assignee } : rest)
-    })
-    batch.update(doc(db, 'orders', order.id), { items, updatedAt: serverTimestamp() })
-  }
-  await batch.commit()
+/**
+ * Articolo con o senza confezione. Cambia solo la parte di costo della confezione:
+ * il resto resta quello salvato quando è stato creato l'ordine.
+ */
+export async function setItemPackaging(order: Order, index: number, packaging: boolean, packagingCost: number) {
+  const items = order.items.map((i, k) => {
+    if (k !== index || i.packaging === packaging) return clean({ ...i })
+    return clean({ ...i, packaging, unitCost: Math.max(0, i.unitCost + (packaging ? packagingCost : -packagingCost)) })
+  })
+  const { total, cost } = orderTotals(items)
+  await updateOrder(order.id, { items, total, cost })
 }
 
 /* ----------------------------------------------------------------- accesso */
