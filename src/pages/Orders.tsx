@@ -6,7 +6,7 @@ import { useMe } from '../me'
 import { AssigneeSelect, NONE, PersonFilter, matchesPerson } from '../components/people'
 import { DeliveryLabel, ItemControls } from '../components/orderItem'
 import { usePrintConfirm } from '../components/usePrintConfirm'
-import { isOpen, orderStatus, orderTotals, productCost, remainingPrint } from '../lib/calc'
+import { isOpen, orderStatus, orderTotals, parseAgreedTotal, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
 import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatus } from '../types'
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
@@ -68,7 +68,9 @@ export default function Orders() {
     return (sort === 'consegna_asc' ? da - db : db - da) || byDate
   }), [orders, filter, q, who, sort, range])
 
-  const sum = orderTotals(rows.filter((o) => o.status !== 'annullato').flatMap((o) => o.items))
+  const sum = rows.filter((o) => o.status !== 'annullato').reduce((a, o) => ({
+    total: a.total + o.total, profit: a.profit + o.total - o.cost,
+  }), { total: 0, profit: 0 })
   const syncParams = (f: Filter, w: string, s: Sort, r: DateRange) => {
     const p: Record<string, string> = {}
     if (f !== DEFAULT_FILTER) p.f = f
@@ -154,6 +156,7 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
   const markPrinted = usePrintConfirm()
   const rem = remainingPrint(o)
   const profit = o.total - o.cost
+  const calculatedTotal = orderTotals(o.items).calculatedTotal
   const toPrint = o.items.filter((i) => !i.printed).length
 
   return (
@@ -183,7 +186,9 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
         </div>
         <div className="shrink-0 text-right tabular">
           <div className="font-semibold">{fmtEur(o.total)}</div>
-          <div className="text-[11px] text-stone-500" title={`Costo ${fmtEur(o.cost)}`}>
+          {o.agreedTotal !== undefined && <div className="text-[11px] text-stone-500">Pattuito · calcolato {fmtEur(calculatedTotal)}</div>}
+          <div className="text-[11px] text-stone-500">costo {fmtEur(o.cost)}</div>
+          <div className="text-[11px] text-stone-500">
             guadagno <span className={profit < 0 ? 'text-red-600' : 'text-emerald-700'}>{fmtEur(profit)}</span>
           </div>
         </div>
@@ -223,6 +228,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
   const [status, setStatus] = useState<OrderStatus>(initial?.status ?? 'da_stampare')
   const [paid, setPaid] = useState(initial?.paid ?? false)
   const [notes, setNotes] = useState(initial?.notes ?? '')
+  const [agreedPrice, setAgreedPrice] = useState(initial?.agreedTotal !== undefined ? String(initial.agreedTotal).replace('.', ',') : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -267,18 +273,20 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
     return next
   }))
 
-  const t = orderTotals(items)
+  const agreed = parseAgreedTotal(agreedPrice)
+  const t = orderTotals(items, agreed ?? undefined)
 
   const save = async () => {
     if (!customer.trim()) return setError('Inserisci il cliente')
     if (!items.length) return setError('Aggiungi almeno un articolo')
+    if (agreed === null) return setError('Inserisci un prezzo pattuito valido, con al massimo due decimali.')
     setBusy(true)
     try {
       await saveOrder({
         id: initial?.id,
         date: Timestamp.fromDate(new Date(date + 'T12:00:00')),
         deliveryDate: deliveryDate ? Timestamp.fromDate(new Date(deliveryDate + 'T12:00:00')) : undefined,
-        customer: customer.trim(), items, status, paid, notes: notes.trim(),
+        customer: customer.trim(), items, status, paid, notes: notes.trim(), agreedTotal: agreed,
       }, initial ?? undefined)
       onClose()
     } catch (e) {
@@ -340,7 +348,7 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
                   </select>
                 </Field>
                 <Field label="Q.tà"><input className="input" type="number" min={1} value={it.qty} onChange={(e) => patch(idx, { qty: Math.max(1, Number(e.target.value)) })} /></Field>
-                <Field label="Prezzo €"><input className="input" inputMode="decimal" value={it.unitPrice} onChange={(e) => patch(idx, { unitPrice: Number(e.target.value.replace(',', '.')) || 0 })} /></Field>
+                <Field label="Prezzo unitario €"><input className="input" inputMode="decimal" value={it.unitPrice} onChange={(e) => patch(idx, { unitPrice: Number(e.target.value.replace(',', '.')) || 0 })} /></Field>
                 <Field label="In carico a" className="col-span-2 sm:col-span-1">
                   <AssigneeSelect value={it.assignee} onChange={(v) => patch(idx, { assignee: v || undefined })} />
                 </Field>
@@ -357,6 +365,22 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
           })}
         </div>
       </div>
+
+      <section className="mt-5 rounded-xl border border-stone-200 bg-stone-50 p-4">
+        <h3 className="mb-3 font-semibold">Totali ordine</h3>
+        <Field label="Prezzo pattuito per l’ordine (€)" hint="Facoltativo. Lascia vuoto per usare il prezzo calcolato.">
+          <input className="input max-w-xs" inputMode="decimal" value={agreedPrice} placeholder={fmtEur(t.calculatedTotal)}
+            aria-invalid={agreed === null} onChange={(e) => setAgreedPrice(e.target.value)} />
+        </Field>
+        {agreed === null && <p className="mt-1 text-xs text-red-600">Inserisci un importo positivo o zero con al massimo due decimali.</p>}
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular sm:max-w-md">
+          <dt className="text-stone-600">Prezzo calcolato</dt><dd className="text-right">{fmtEur(t.calculatedTotal)}</dd>
+          <dt className="text-stone-600" title="Filamento, luce, manutenzione e confezione">Costo totale</dt><dd className="text-right">{fmtEur(t.cost)}</dd>
+          <dt className="font-medium">Prezzo finale</dt><dd className="text-right font-medium">{fmtEur(t.total)}</dd>
+          <dt className="font-medium">Guadagno</dt><dd className={`text-right font-medium ${t.profit < 0 ? 'text-red-600' : 'text-emerald-700'}`}>{fmtEur(t.profit)}</dd>
+        </dl>
+        <p className="mt-2 text-xs text-stone-500">Il guadagno è il prezzo finale meno i costi di filamento, luce, manutenzione e confezione.</p>
+      </section>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-3">
         {/* Gli altri stati seguono gli articoli: qui si decide solo se l'ordine è chiuso */}
