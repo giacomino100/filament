@@ -11,7 +11,7 @@ function Screen({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-full items-center justify-center p-6">
       <div className="card w-full max-w-sm p-7 text-center">
-        <div className="mb-3 text-4xl">🧵</div>
+        <img src="/favicon.png" alt="" className="mx-auto mb-3 h-16 w-16" />
         <h1 className="text-xl font-semibold">Filament</h1>
         <p className="mb-6 text-sm text-stone-500">Gestione ordini e prodotti stampati in 3D</p>
         {children}

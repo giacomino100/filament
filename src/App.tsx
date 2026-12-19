@@ -35,8 +35,8 @@ function Shell({ user }: { user: User }) {
   return (
     <div className="flex min-h-full">
       <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-stone-200 bg-white px-3 py-5 md:flex">
-        <div className="mb-6 flex items-center gap-2 px-2">
-          <span className="text-2xl">🧵</span>
+        <div className="mb-6 flex items-center gap-2.5 px-2">
+          <img src="/favicon.png" alt="" className="h-9 w-9 shrink-0" />
           <div>
             <div className="font-semibold leading-tight">Filament</div>
             <div className="text-[11px] text-stone-500">Stampe 3D</div>
