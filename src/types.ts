@@ -78,6 +78,9 @@ export interface Order {
   status: OrderStatus
   paid: boolean
   notes: string
+  /** Prezzo finale concordato per l'intero ordine, se diverso dal calcolo. */
+  agreedTotal?: number
+  /** Importo effettivo dell'ordine. */
   total: number
   cost: number
   createdAt?: Timestamp

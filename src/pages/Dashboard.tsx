@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData } from '../data'
-import { counts, isOpen, remainingPrint } from '../lib/calc'
+import { allocatedItemTotals, counts, isOpen, remainingPrint } from '../lib/calc'
 import { fmtEur, fmtGrams, fmtMinutes, fmtPct } from '../lib/format'
 import { Button, ColorChip, PageHeader, Stat, StatusBadge } from '../components/ui'
 import { PersonChip, owner } from '../components/people'
@@ -30,12 +30,15 @@ export default function Dashboard() {
     })
 
     const top = new Map<string, { name: string; qty: number; total: number }>()
-    for (const o of valid) for (const i of o.items) {
-      const key = `${i.name} ${i.format}`
-      const t = top.get(key) ?? { name: i.format && i.format !== 'Unico' ? `${i.name} ${i.format}` : i.name, qty: 0, total: 0 }
-      t.qty += i.qty
-      t.total += i.qty * i.unitPrice
-      top.set(key, t)
+    for (const o of valid) {
+      const revenues = allocatedItemTotals(o.items, o.agreedTotal)
+      for (const [index, i] of o.items.entries()) {
+        const key = `${i.name} ${i.format}`
+        const t = top.get(key) ?? { name: i.format && i.format !== 'Unico' ? `${i.name} ${i.format}` : i.name, qty: 0, total: 0 }
+        t.qty += i.qty
+        t.total += revenues[index]
+        top.set(key, t)
+      }
     }
     return {
       all, m, open, queue, unpaid, series,

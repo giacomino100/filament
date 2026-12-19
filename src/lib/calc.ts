@@ -27,10 +27,41 @@ export function productCost(
 export const itemTotal = (i: OrderItem) => i.qty * i.unitPrice
 export const itemCost = (i: OrderItem) => i.qty * i.unitCost
 
-export function orderTotals(items: OrderItem[]) {
-  const total = items.reduce((a, i) => a + itemTotal(i), 0)
+const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+
+/** Il campo vuoto usa il prezzo calcolato. `null` indica un importo non valido. */
+export function parseAgreedTotal(value: string): number | undefined | null {
+  const text = value.trim()
+  if (!text) return undefined
+  if (!/^(?:\d+(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(text)) return null
+  const amount = Number(text.replace(',', '.'))
+  return Number.isFinite(amount) && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null
+}
+
+export function orderTotals(items: OrderItem[], agreedTotal?: number) {
+  const calculatedTotal = roundMoney(items.reduce((a, i) => a + itemTotal(i), 0))
+  const total = agreedTotal ?? calculatedTotal
   const cost = items.reduce((a, i) => a + itemCost(i), 0)
-  return { total, cost, profit: total - cost }
+  return { calculatedTotal, total, cost, profit: total - cost }
+}
+
+/** Ripartisce il prezzo pattuito tra gli articoli per i riepiloghi per prodotto. */
+export function allocatedItemTotals(items: OrderItem[], agreedTotal?: number): number[] {
+  if (!items.length) return []
+  const { total } = orderTotals(items, agreedTotal)
+  const prices = items.map((i) => Math.max(0, itemTotal(i)))
+  const weights = prices.some((p) => p > 0) ? prices : items.map((i) => Math.max(0, i.qty))
+  const sum = weights.reduce((a, n) => a + n, 0)
+  if (!sum) return items.map(() => 0)
+  let cumulative = 0
+  let assignedCents = 0
+  return weights.map((weight) => {
+    cumulative += weight
+    const cents = Math.round(Math.round(total * 100) * cumulative / sum)
+    const amount = (cents - assignedCents) / 100
+    assignedCents = cents
+    return amount
+  })
 }
 
 /**
