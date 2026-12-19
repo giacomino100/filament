@@ -40,6 +40,13 @@ export interface Product {
 
 export type OrderStatus = 'da_stampare' | 'in_stampa' | 'pronto' | 'consegnato' | 'annullato'
 
+export interface UnitCostBreakdown {
+  filament: number
+  energy: number
+  maintenance: number
+  packaging: number
+}
+
 export interface OrderItem {
   productId: string
   name: string
@@ -53,6 +60,7 @@ export interface OrderItem {
   printMinutes: number
   /** Costo unitario calcolato al momento dell'ordine */
   unitCost: number
+  costBreakdown?: UnitCostBreakdown
   printed: boolean
   /** In stampa adesso (solo se non ancora stampato) */
   printing?: boolean
