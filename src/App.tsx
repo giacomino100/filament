@@ -12,6 +12,7 @@ import Products from './pages/Products'
 import Filaments from './pages/Filaments'
 import Customers from './pages/Customers'
 import SettingsPage from './pages/Settings'
+import Settlement from './pages/Settlement'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: '◧', end: true },
@@ -21,6 +22,7 @@ const NAV = [
   { to: '/filamenti', label: 'Filamenti', icon: '◎' },
   { to: '/clienti', label: 'Clienti', icon: '☺' },
   { to: '/impostazioni', label: 'Impostazioni', icon: '⚙' },
+  { to: '/ripartizione', label: 'Ripartizione', icon: '€' },
 ]
 
 function QueueBadge() {
@@ -82,6 +84,7 @@ function Shell({ user }: { user: User }) {
             <Route path="/filamenti" element={<Filaments />} />
             <Route path="/clienti" element={<Customers />} />
             <Route path="/impostazioni" element={<SettingsPage user={user} />} />
+            <Route path="/ripartizione" element={<Settlement />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         )}
