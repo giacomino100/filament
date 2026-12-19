@@ -117,7 +117,7 @@ function printedGrams(items: OrderItem[]) {
  */
 export async function saveOrder(o: Omit<Order, 'id' | 'total' | 'cost'> & { id?: string }, previous?: Order) {
   const { id, ...data } = o
-  const totals = orderTotals(data.items)
+  const totals = orderTotals(data.items, data.agreedTotal)
   const isNew = !id
   const batch = writeBatch(db)
   batch.set(
@@ -126,6 +126,7 @@ export async function saveOrder(o: Omit<Order, 'id' | 'total' | 'cost'> & { id?:
       ...clean(data),
       // senza data di consegna il campo va tolto (il merge lo lascerebbe)
       deliveryDate: data.deliveryDate ?? deleteField(),
+      agreedTotal: data.agreedTotal ?? deleteField(),
       items: data.items.map(clean),
       status: orderStatus(data.status, data.items),
       total: totals.total,
@@ -220,7 +221,7 @@ async function changeItem(order: Order, index: number, change: (i: OrderItem) =>
     return [change({ ...i })]
   })
   const merged = mergeItems(items).map(clean)
-  const { total, cost } = orderTotals(merged)
+  const { total, cost } = orderTotals(merged, order.agreedTotal)
   await updateOrder(order.id, { items: merged, total, cost, status: orderStatus(order.status, merged) })
 }
 
