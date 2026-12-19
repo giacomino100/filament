@@ -65,7 +65,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader title="Dashboard" subtitle={new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}
-        actions={<Link to="/ordini"><Button>+ Ordine</Button></Link>} />
+        actions={<><Link to="/ripartizione"><Button variant="secondary">€ Ripartizione</Button></Link><Link to="/ordini"><Button>+ Ordine</Button></Link></>} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Fatturato del mese" value={fmtEur(k.m.total)} sub={`Totale ${fmtEur(k.all.total)}`} />

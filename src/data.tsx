@@ -4,8 +4,8 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db } from './firebase'
-import { DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type ItemTarget, type Order, type OrderItem, type Product, type Settings } from './types'
-import { mergeItems, orderStatus, orderTotals } from './lib/calc'
+import { DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type ItemTarget, type Order, type OrderItem, type Product, type Settings, type UnitCostBreakdown } from './types'
+import { mergeItems, orderStatus, orderTotals, sumCostParts, withItemPackaging } from './lib/calc'
 import { deletePhotoFile } from './lib/photos'
 
 interface Data {
@@ -234,8 +234,26 @@ export const setItemAssignee = (order: Order, index: number, assignee: string, q
  * della confezione: il resto resta quello salvato quando è stato creato l'ordine.
  */
 export const setItemPackaging = (order: Order, index: number, packaging: boolean, packagingCost: number, qty?: number) =>
-  changeItem(order, index, (i) => i.packaging === packaging ? i
-    : { ...i, packaging, unitCost: Math.max(0, i.unitCost + (packaging ? packagingCost : -packagingCost)) }, qty)
+  changeItem(order, index, (i) => withItemPackaging(i, packaging, packagingCost), qty)
+
+/** Corregge l'attribuzione usata per il rimborso dello stampatore. */
+export const setItemSettlementMaker = (order: Order, index: number, maker: string) =>
+  updateOrder(order.id, { items: order.items.map((i, k) => {
+    if (k !== index) return i
+    const { printedBy: _printedBy, assignee: _assignee, ...rest } = i
+    if (!maker) return rest
+    return i.printed || order.status === 'pronto' || order.status === 'consegnato'
+      ? { ...rest, printedBy: maker, ...(i.assignee ? { assignee: i.assignee } : {}) }
+      : { ...rest, assignee: maker }
+  }).map(clean) })
+
+/** Il dettaglio storico deve sommare al costo unitario già registrato. */
+export const setItemCostBreakdown = (order: Order, index: number, parts: UnitCostBreakdown) => {
+  const item = order.items[index]
+  if (!item || Object.values(parts).some((n) => !Number.isFinite(n) || n < 0) || Math.abs(sumCostParts(parts) - item.unitCost) > 0.000001)
+    return Promise.reject(new Error('Il dettaglio deve coincidere con il costo unitario registrato.'))
+  return updateOrder(order.id, { items: order.items.map((i, k) => k === index ? { ...i, costBreakdown: parts } : i).map(clean) })
+}
 
 /* ----------------------------------------------------------------- accesso */
 
