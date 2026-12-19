@@ -1,5 +1,5 @@
 import { setItemAssignee, setItemPackaging, useData } from '../data'
-import { isOpen } from '../lib/calc'
+import { isUndelivered } from '../lib/calc'
 import { fmtDate } from '../lib/format'
 import { useMe } from '../me'
 import { itemState, type Order } from '../types'
@@ -35,8 +35,8 @@ export function DeliveryLabel({ order }: { order: Order }) {
   if (!d) return <span className="font-medium text-stone-400">Consegna da definire</span>
   const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const today = new Date().setHours(0, 0, 0, 0)
-  const late = isOpen(order) && day < today
-  const dueToday = isOpen(order) && day === today
+  const late = isUndelivered(order) && day < today
+  const dueToday = isUndelivered(order) && day === today
   return (
     <span className={`font-medium ${late ? 'text-red-700' : dueToday ? 'text-amber-700' : 'text-stone-600'}`}>
       {late ? 'Consegna scaduta' : dueToday ? 'Consegna oggi' : 'Consegna'} {fmtDate(d)}

@@ -6,15 +6,16 @@ import { useMe } from '../me'
 import { DeliveryLabel, ItemControls } from '../components/orderItem'
 import { PersonFilter, matchesPerson } from '../components/people'
 import { isOpen } from '../lib/calc'
-import { fmtGrams, fmtMinutes } from '../lib/format'
+import { fmtDate, fmtGrams, fmtMinutes, toInputDate } from '../lib/format'
 import { itemState, type Filament, type ItemState, type Order, type OrderItem } from '../types'
-import { Button, ColorChip, Empty, PageHeader, Stat } from '../components/ui'
+import { Button, ColorChip, Empty, PageHeader, Segmented, Stat } from '../components/ui'
 
 /** Un pezzo: `item` è l'articolo con quantità 1, `qty: 1` dice di agire su un solo pezzo */
 interface Row { order: Order; index: number; item: OrderItem; qty: 1 }
 /** Righe dello stesso prodotto, da stampare insieme */
 interface Lot { key: string; title: string; rows: Row[] }
 interface Group { filamentId: string; filament?: Filament; color: string; lots: Lot[]; rows: Row[] }
+interface OrderGroup { order: Order; rows: Row[] }
 
 const total = (rows: Row[], f: (i: OrderItem) => number) => rows.reduce((a, r) => a + f(r.item) * r.item.qty, 0)
 const pieces = (rows: Row[]) => total(rows, () => 1)
@@ -35,6 +36,9 @@ const SORTS = {
 } as const
 type Sort = keyof typeof SORTS
 const isSort = (v: string | null): v is Sort => !!v && v in SORTS
+
+type View = 'ordini' | 'colori'
+const isView = (v: string | null): v is View => v === 'ordini' || v === 'colori'
 
 /** Confronto tra pezzi; senza data di consegna sempre in fondo. A parità, l'ordine più vecchio prima */
 const bySort = (sort: Sort) => (a: Row, b: Row) => {
@@ -65,24 +69,48 @@ function groupRows(rows: Row[], filamentById: Map<string, Filament>, sort: Sort)
   return [...groups.values()]
 }
 
+/** Raggruppa i pezzi per ordine mantenendo la priorità scelta. */
+function groupOrders(rows: Row[], sort: Sort): OrderGroup[] {
+  const groups = new Map<string, OrderGroup>()
+  for (const row of [...rows].sort(bySort(sort))) {
+    let group = groups.get(row.order.id)
+    if (!group) groups.set(row.order.id, group = { order: row.order, rows: [] })
+    group.rows.push(row)
+  }
+  return [...groups.values()]
+}
+
 /** Coda di stampa: cosa è in stampa adesso e cosa resta da stampare, secondo lo stato di ogni articolo */
 export default function PrintQueue() {
   const { orders, filamentById } = useData()
   const [who, setWho] = useState('')
   const [params, setParams] = useSearchParams()
   const sort: Sort = isSort(params.get('sort')) ? params.get('sort') as Sort : 'consegna_asc'
-  const changeSort = (s: Sort) => setParams(s === 'consegna_asc' ? {} : { sort: s }, { replace: true })
+  const view: View = isView(params.get('vista')) ? params.get('vista') as View : 'ordini'
+  const deliveryDate = params.get('consegna') ?? ''
+  const changeParam = (key: string, value: string, defaultValue = '') => {
+    const next = new URLSearchParams(params)
+    if (!value || value === defaultValue) next.delete(key)
+    else next.set(key, value)
+    setParams(next, { replace: true })
+  }
+  const changeSort = (s: Sort) => changeParam('sort', s, 'consegna_asc')
+  const changeView = (v: View) => changeParam('vista', v, 'ordini')
+  const changeDeliveryDate = (date: string) => changeParam('consegna', date)
 
   const { printing, waiting } = useMemo(() => {
     const rows = orders.filter(isOpen)
+      .filter((order) => !deliveryDate || (order.deliveryDate && toInputDate(order.deliveryDate.toDate()) === deliveryDate))
       .flatMap((order) => order.items.flatMap((item, index) =>
         Array.from({ length: item.qty }, (): Row => ({ order, index, item: { ...item, qty: 1 }, qty: 1 }))))
       .filter((r) => matchesPerson(r.item, who))
     const inState = (s: ItemState) => rows.filter((r) => itemState(r.item) === s)
     return { printing: inState('in_stampa'), waiting: inState('da_stampare') }
-  }, [orders, who])
+  }, [orders, who, deliveryDate])
   const printingGroups = useMemo(() => groupRows(printing, filamentById, sort), [printing, filamentById, sort])
   const waitingGroups = useMemo(() => groupRows(waiting, filamentById, sort), [waiting, filamentById, sort])
+  const printingOrders = useMemo(() => groupOrders(printing, sort), [printing, sort])
+  const waitingOrders = useMemo(() => groupOrders(waiting, sort), [waiting, sort])
 
   // Il magazzino si scala solo a stampa finita: quello che è in stampa è già impegnato
   const reserved = new Map(printingGroups.map((g) => [g.filamentId, grams(g.rows)]))
@@ -91,21 +119,45 @@ export default function PrintQueue() {
 
   return (
     <>
-      <PageHeader title="Coda di stampa" subtitle="Raggruppata per colore, nell'ordine che scegli." />
+      <PageHeader
+        title="Coda di stampa"
+        subtitle={view === 'ordini' ? 'Priorità visibile per ordine e data di consegna.' : "Raggruppata per colore, nell'ordine che scegli."}
+      />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-stone-500">In carico a</span>
-        <PersonFilter value={who} onChange={setWho} />
-        <label className="flex items-center gap-2 sm:ml-auto">
-          <span className="text-xs font-medium text-stone-500">Ordina per</span>
-          <select className="input w-auto py-1.5" value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
-            {Object.entries(SORTS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
+      <div className="card mb-5 flex flex-col gap-3 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-stone-500">Vista</span>
+          <Segmented value={view} onChange={changeView} options={[
+            { value: 'ordini', label: 'Per priorità ordine' },
+            { value: 'colori', label: 'Per colore' },
+          ]} />
+          <span className="ml-1 text-xs font-medium text-stone-500 sm:ml-3">In carico a</span>
+          <PersonFilter value={who} onChange={setWho} />
+        </div>
+        <div className="flex flex-wrap items-end gap-3 border-t border-stone-100 pt-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-stone-500">Ordina la coda per</span>
+            <select className="input w-auto py-1.5" value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
+              {Object.entries(SORTS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-stone-500">Solo consegne del</span>
+            <input type="date" className="input w-auto py-1.5" value={deliveryDate} onChange={(e) => changeDeliveryDate(e.target.value)} />
+          </label>
+          {deliveryDate && <Button variant="ghost" size="sm" onClick={() => changeDeliveryDate('')}>Togli filtro data</Button>}
+        </div>
       </div>
 
       {printing.length + waiting.length === 0 ? (
-        <Empty action={<Link to="/ordini?f=aperti" className="text-sm underline">Vai agli ordini</Link>}>🎉 Niente da stampare: la coda è vuota.</Empty>
+        <Empty action={deliveryDate
+          ? <Button variant="secondary" onClick={() => changeDeliveryDate('')}>Mostra tutta la coda</Button>
+          : <Link to="/ordini?f=aperti" className="text-sm underline">Vai agli ordini</Link>}
+        >
+          {deliveryDate
+            ? `Nessun ordine da stampare con consegna il ${fmtDate(new Date(deliveryDate + 'T12:00:00'))}.`
+            : 'Niente da stampare: la coda è vuota.'}
+        </Empty>
       ) : (
         <>
           <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -117,8 +169,13 @@ export default function PrintQueue() {
           </div>
           {waiting.length > 0 && <Summary rows={waiting} />}
           <div className="space-y-8">
-            <Section title="◐ In stampa adesso" empty="Nessun oggetto in stampa." next="stampato" nextLabel="Tutti stampati" groups={printingGroups} />
-            <Section title="○ Da stampare" empty="Niente in attesa: è già tutto in stampa." next="in_stampa" nextLabel="Tutti in stampa" groups={waitingGroups} reserved={reserved} />
+            {view === 'ordini' ? <>
+              <OrderSection title="In stampa adesso" empty="Nessun oggetto in stampa." next="stampato" nextLabel="Tutto stampato" groups={printingOrders} />
+              <OrderSection title="Da stampare" empty="Niente in attesa: è già tutto in stampa." next="in_stampa" nextLabel="Tutto in stampa" groups={waitingOrders} />
+            </> : <>
+              <ColorSection title="In stampa adesso" empty="Nessun oggetto in stampa." next="stampato" nextLabel="Tutti stampati" groups={printingGroups} />
+              <ColorSection title="Da stampare" empty="Niente in attesa: è già tutto in stampa." next="in_stampa" nextLabel="Tutti in stampa" groups={waitingGroups} reserved={reserved} />
+            </>}
           </div>
         </>
       )}
@@ -158,8 +215,69 @@ function Summary({ rows }: { rows: Row[] }) {
   )
 }
 
-/** Oggetti nello stesso stato; `next` è lo stato successivo, per spostare più righe insieme */
-function Section({ title, empty, next, nextLabel, groups, reserved }: {
+/** Coda operativa: ogni card è un ordine, già nella priorità selezionata. */
+function OrderSection({ title, empty, next, nextLabel, groups }: {
+  title: string; empty: string; next: ItemState; nextLabel: string; groups: OrderGroup[]
+}) {
+  const { filamentById } = useData()
+  const { maker } = useMe()
+  const changeState = usePrintConfirm()
+  return (
+    <section>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold">{title}</h2>
+        {groups.length > 0 && <span className="text-xs text-stone-500">Ordine di priorità dall’alto verso il basso</span>}
+      </div>
+      {groups.length === 0 ? <p className="card px-4 py-5 text-sm text-stone-500">{empty}</p> : (
+        <ol className="space-y-3">
+          {groups.map((group, position) => (
+            <li key={group.order.id} className="card overflow-hidden">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 bg-stone-50 px-4 py-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-stone-900 text-xs font-semibold text-white tabular" aria-label={`Priorità ${position + 1}`}>
+                  {position + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <Link className="break-words font-semibold hover:underline" to={`/ordini?edit=${group.order.id}`} title="Modifica ordine">
+                      {group.order.customer}
+                    </Link>
+                    <DeliveryLabel order={group.order} />
+                  </div>
+                  <div className="text-xs text-stone-500">
+                    Ordine {fmtDate(group.order.date.toDate())} · {pieces(group.rows)} pz · {fmtMinutes(minutes(group.rows))}
+                  </div>
+                </div>
+                {group.rows.length > 1 && (
+                  <Button variant="secondary" size="sm" onClick={() => changeState(group.rows, next, maker)}>{nextLabel}</Button>
+                )}
+              </div>
+              {group.order.notes && (
+                <p className="border-b border-stone-100 bg-amber-50 px-4 py-2 text-xs text-stone-700">
+                  <b className="font-medium">Note:</b> {group.order.notes}
+                </p>
+              )}
+              <ul className="divide-y divide-stone-100 px-4">
+                {group.rows.map((row, index) => (
+                  <li key={`${row.order.id}|${row.index}|${index}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+                    <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 lg:min-w-64 lg:flex-1 lg:basis-0">
+                      <span className="break-words text-sm"><b className="tabular">1×</b> {itemTitle(row.item)}</span>
+                      <ColorChip filament={filamentById.get(row.item.filamentId)} name={row.item.color} small />
+                      <span className="text-xs text-stone-500 tabular">{fmtMinutes(minutes([row]))} · {fmtGrams(grams([row]))}</span>
+                    </div>
+                    <ItemControls order={row.order} index={row.index} piece />
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+/** Oggetti nello stesso stato raggruppati per colore; `next` sposta più righe insieme. */
+function ColorSection({ title, empty, next, nextLabel, groups, reserved }: {
   title: string; empty: string; next: ItemState; nextLabel: string; groups: Group[]; reserved?: Map<string, number>
 }) {
   const { maker } = useMe()

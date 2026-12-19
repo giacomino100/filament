@@ -6,7 +6,7 @@ import { useMe } from '../me'
 import { AssigneeSelect, NONE, PersonFilter, matchesPerson } from '../components/people'
 import { DeliveryLabel, ItemControls } from '../components/orderItem'
 import { usePrintConfirm } from '../components/usePrintConfirm'
-import { isOpen, orderStatus, orderTotals, parseAgreedTotal, productCost, remainingPrint } from '../lib/calc'
+import { isOpen, isReadyForDelivery, orderStatus, orderTotals, parseAgreedTotal, productCost, remainingPrint } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
 import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatus } from '../types'
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
@@ -174,8 +174,20 @@ function OrderCard({ order: o, who, onEdit }: { order: Order; who: string; onEdi
             {toPrint > 1 && (
               <Button variant="secondary" size="sm" onClick={() => markPrinted(o.items.map((_, index) => ({ order: o, index })), 'stampato', maker)}>Tutto stampato</Button>
             )}
-            {o.status === 'pronto' && <Button size="sm" onClick={() => updateOrder(o.id, { status: 'consegnato' })}>✓ Consegnato</Button>}
-            {!isOpen(o) && <Button variant="secondary" size="sm" onClick={() => updateOrder(o.id, { status: orderStatus('da_stampare', o.items) })}>↺ Riapri</Button>}
+            {(isReadyForDelivery(o) || o.status === 'consegnato') && (
+              <select
+                aria-label={`Stato consegna dell'ordine di ${o.customer}`}
+                value={o.status === 'consegnato' ? 'consegnato' : 'pronto'}
+                onChange={(e) => updateOrder(o.id, { status: e.target.value as 'pronto' | 'consegnato' })}
+                className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-medium ring-1 ring-inset ${o.status === 'consegnato'
+                  ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                  : 'bg-amber-50 text-amber-800 ring-amber-200'}`}
+              >
+                <option value="pronto" className="bg-white text-stone-900">Da consegnare</option>
+                <option value="consegnato" className="bg-white text-stone-900">Consegnato</option>
+              </select>
+            )}
+            {o.status === 'annullato' && <Button variant="secondary" size="sm" onClick={() => updateOrder(o.id, { status: orderStatus('da_stampare', o.items) })}>↺ Riapri</Button>}
             <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Modifica ordine di ${o.customer}`}>✎ Modifica</Button>
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-stone-500">

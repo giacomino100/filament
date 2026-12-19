@@ -89,7 +89,14 @@ export function mergeItems(items: OrderItem[]): OrderItem[] {
   return [...merged.values()]
 }
 
-export const isOpen = (o: Order) => o.status !== 'consegnato' && o.status !== 'annullato'
+/** Ordine ancora da preparare: i pronti hanno una vista separata e non sono più "aperti". */
+export const isOpen = (o: Order) => o.status === 'da_stampare' || o.status === 'in_stampa'
+
+/** Ordine completato ma non ancora consegnato al cliente. */
+export const isReadyForDelivery = (o: Order) => o.status === 'pronto'
+
+/** La scadenza resta attiva finché l'ordine non è consegnato o annullato. */
+export const isUndelivered = (o: Order) => o.status !== 'consegnato' && o.status !== 'annullato'
 export const counts = (o: Order) => o.status !== 'annullato'
 
 export function remainingPrint(o: Order) {

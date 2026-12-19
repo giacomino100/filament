@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useData } from '../data'
-import { allocatedItemTotals, counts, isOpen, remainingPrint } from '../lib/calc'
+import { allocatedItemTotals, counts, isOpen, isReadyForDelivery, remainingPrint } from '../lib/calc'
 import { fmtEur, fmtGrams, fmtMinutes, fmtPct } from '../lib/format'
 import { Button, ColorChip, PageHeader, Stat, StatusBadge } from '../components/ui'
 import { PersonChip, owner } from '../components/people'
@@ -43,7 +43,7 @@ export default function Dashboard() {
     return {
       all, m, open, queue, unpaid, series,
       top: [...top.values()].sort((a, b) => b.qty - a.qty).slice(0, 6),
-      ready: open.filter((o) => o.status === 'pronto'),
+      ready: orders.filter(isReadyForDelivery),
       lowStock: filaments.filter((f) => f.stockG < settings.lowStockG),
     }
   }, [orders, filaments, settings])
@@ -72,7 +72,7 @@ export default function Dashboard() {
         <Stat label="Guadagno del mese" value={fmtEur(k.m.total - k.m.cost)} tone="good"
           sub={`Totale ${fmtEur(k.all.total - k.all.cost)} · margine ${fmtPct(k.all.total ? (k.all.total - k.all.cost) / k.all.total : NaN)}`} />
         <Stat label="Da incassare" value={fmtEur(k.unpaid)} tone={k.unpaid ? 'warn' : undefined} sub={<Link className="underline" to="/ordini?f=da_incassare">Vedi ordini</Link>} />
-        <Stat label="Ordini aperti" value={k.open.length} sub={`${k.ready.length} pronti da consegnare`} />
+        <Stat label="Ordini aperti" value={k.open.length} sub={<Link className="underline" to="/ordini?f=pronto">{k.ready.length} pronti da consegnare</Link>} />
         <Stat label="Coda di stampa" value={fmtMinutes(k.queue.minutes)} sub={`${fmtGrams(k.queue.grams)} di filamento`} />
       </div>
 

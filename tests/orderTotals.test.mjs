@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { allocatedItemTotals, orderTotals, parseAgreedTotal } from '../src/lib/calc.ts'
+import { allocatedItemTotals, isOpen, isReadyForDelivery, orderTotals, parseAgreedTotal } from '../src/lib/calc.ts'
 
 const item = (qty, unitPrice, unitCost) => ({ qty, unitPrice, unitCost })
 
@@ -22,4 +22,12 @@ test('ripartisce il prezzo pattuito mantenendo il totale al centesimo', () => {
   assert.deepEqual(allocatedItemTotals([item(1, 10, 2), item(1, 20, 3)], 25), [8.33, 16.67])
   assert.deepEqual(allocatedItemTotals([item(1, 0, 2), item(2, 0, 3)], 9), [3, 6])
   assert.deepEqual(allocatedItemTotals([item(1, 10, 2)], 0), [0])
+})
+
+test('gli ordini pronti non sono più aperti e restano da consegnare', () => {
+  assert.equal(isOpen({ status: 'da_stampare' }), true)
+  assert.equal(isOpen({ status: 'in_stampa' }), true)
+  assert.equal(isOpen({ status: 'pronto' }), false)
+  assert.equal(isReadyForDelivery({ status: 'pronto' }), true)
+  assert.equal(isReadyForDelivery({ status: 'consegnato' }), false)
 })
