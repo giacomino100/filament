@@ -12,6 +12,7 @@ import Products from './pages/Products'
 import Filaments from './pages/Filaments'
 import Customers from './pages/Customers'
 import SettingsPage from './pages/Settings'
+import CostSplit from './pages/CostSplit'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: '◧', end: true },
@@ -19,6 +20,7 @@ const NAV = [
   { to: '/coda', label: 'Coda stampa', icon: '⎙' },
   { to: '/prodotti', label: 'Prodotti', icon: '◈' },
   { to: '/filamenti', label: 'Filamenti', icon: '◎' },
+  { to: '/ripartizione', label: 'Ripartizione', icon: '⇄' },
   { to: '/clienti', label: 'Clienti', icon: '☺' },
   { to: '/impostazioni', label: 'Impostazioni', icon: '⚙' },
 ]
@@ -80,6 +82,7 @@ function Shell({ user }: { user: User }) {
             <Route path="/coda" element={<PrintQueue />} />
             <Route path="/prodotti" element={<Products />} />
             <Route path="/filamenti" element={<Filaments />} />
+            <Route path="/ripartizione" element={<CostSplit />} />
             <Route path="/clienti" element={<Customers />} />
             <Route path="/impostazioni" element={<SettingsPage user={user} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
