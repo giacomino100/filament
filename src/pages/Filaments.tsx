@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react'
-import { increment, doc, updateDoc } from 'firebase/firestore'
-import { db } from '../firebase'
 import { deleteFilament, saveFilament, useData } from '../data'
 import { costPerGram, isOpen } from '../lib/calc'
 import { fmtEur, fmtGrams, fmtNum } from '../lib/format'
 import type { Filament } from '../types'
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, confirmAsk, guessHex } from '../components/ui'
+import { PurchaseForm } from '../components/costSplitForms'
 
 export default function Filaments() {
   const { filaments, orders, products, settings } = useData()
   const [editing, setEditing] = useState<Filament | null>(null)
+  const [buying, setBuying] = useState<string | null>(null)
 
   const usage = useMemo(() => {
     const m = new Map<string, { used: number; needed: number }>()
@@ -26,7 +26,6 @@ export default function Filaments() {
   }, [orders])
 
   const blank: Filament = { id: '', name: '', spoolCost: 0, spoolWeightG: 1000, stockG: 1000 }
-  const addSpool = (f: Filament) => updateDoc(doc(db, 'filaments', f.id), { stockG: increment(f.spoolWeightG) })
 
   return (
     <>
@@ -69,7 +68,7 @@ export default function Filaments() {
                     <td className="px-4 py-2.5 text-right tabular text-stone-600">{fmtGrams(u.used)}</td>
                     <td className={`px-4 py-2.5 text-right tabular ${short ? 'font-medium text-amber-700' : 'text-stone-600'}`}>{short && '⚠ '}{fmtGrams(u.needed)}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right">
-                      <Button size="sm" variant="secondary" onClick={() => addSpool(f)} title="Aggiungi una bobina alle scorte">+ Bobina</Button>
+                      <Button size="sm" variant="secondary" onClick={() => setBuying(f.id)} title="Registra l'acquisto di una bobina: chi l'ha pagata e i grammi da aggiungere alle scorte">+ Bobina</Button>
                       <Button size="sm" variant="ghost" onClick={() => setEditing(f)}>Modifica</Button>
                     </td>
                   </tr>
@@ -79,6 +78,7 @@ export default function Filaments() {
           </table>
         </div>
       )}
+      {buying && <PurchaseForm filamentId={buying} onClose={() => setBuying(null)} />}
       {editing && <FilamentForm initial={editing} inUse={products.some((p) => p.filamentIds.includes(editing.id))} onClose={() => setEditing(null)} />}
     </>
   )

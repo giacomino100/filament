@@ -43,6 +43,8 @@ export default function SettingsPage({ user }: { user: User }) {
       <div className="mb-6 flex flex-wrap gap-2 md:hidden">
         <Link to="/clienti" className="card px-4 py-2 text-sm">☺ Clienti</Link>
         <Link to="/filamenti" className="card px-4 py-2 text-sm">◎ Filamenti</Link>
+        <Link to="/bobine" className="card px-4 py-2 text-sm">⇄ Bobine</Link>
+        <Link to="/ripartizione" className="card px-4 py-2 text-sm">€ Ripartizione</Link>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

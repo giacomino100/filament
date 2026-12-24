@@ -18,6 +18,7 @@ riprende le formule di costo.
 | **Clienti** | Riepilogo per cliente ricavato dagli ordini: speso, guadagno, da incassare |
 | **Impostazioni** | Costo luce e manutenzione al minuto, confezione predefinita, chi stampa, membri del team |
 | **Ripartizione** | Spese di filamento, luce e manutenzione per Claudio e Giacomo, quota del guadagno comune e totale spettante a ciascuno |
+| **Bobine** | Chi ha pagato ogni bobina, filamento usato da ciascuno, saldo e rimborsi tra le persone del team |
 
 ### Ripartizione dei guadagni
 
@@ -35,6 +36,22 @@ dettaglio al momento dell'ordine. Per gli articoli storici il dettaglio viene ri
 con le tariffe attuali e confrontato con il costo unitario registrato. Le differenze e i dati
 mancanti sono segnalati. Il dettaglio può essere corretto e salvato dalla pagina Ripartizione
 mantenendo invariato il costo già registrato.
+
+### Bobine: chi paga e chi consuma
+
+Ogni acquisto di bobine registra chi l'ha pagato ("+ Bobina" in **Filamenti** o la pagina **Bobine**).
+Il filamento usato da ciascuno si conta dai pezzi segnati come stampati, a nome di chi li ha
+stampati (altrimenti di chi li aveva in carico), al prezzo medio pagato per quel filamento.
+Saldo = bobine pagate + rimborsi dati − rimborsi ricevuti − filamento usato: chi è in negativo
+ha usato filamento pagato da altri e la pagina indica quanto deve e a chi. I rimborsi registrati
+azzerano il saldo. Contano anche i pezzi stampati di ordini annullati.
+
+Questa pagina completa **Ripartizione**, che rimborsa a chi stampa le spese di stampa dando per
+scontato che abbia pagato lui il filamento: se ha usato una bobina pagata da un altro, il saldo
+delle bobine lo riporta a chi l'ha pagata.
+
+Al primo uso conviene impostare "Conta dal" e registrare le bobine già in magazzino togliendo la
+spunta "Aggiungi al magazzino", così le scorte non raddoppiano.
 
 ### Formule di costo (come nel foglio Excel)
 
