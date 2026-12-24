@@ -14,11 +14,11 @@ riprende le formule di costo.
 | **Ordini** | Ordini con più articoli; per ogni articolo colore, confezione e **chi lo ha in carico**; filtro per persona ("I miei", "Da assegnare") e per data di ordine o consegna; stato **di ogni articolo** (da stampare, in stampa, stampato) con un clic, anche per ogni singolo pezzo: la riga si divide, da cui si ricava quello dell'ordine (da stampare → in stampa → pronto); consegnato e annullato si segnano a mano, note sempre visibili, data di consegna facoltativa, pagato/da incassare |
 | **Coda stampa** | Riepilogo dei pezzi da stampare per prodotto e colore. Segue lo stato di ogni articolo: **in stampa adesso** e **da stampare**, **raggruppati per colore** (meno cambi bobina) e per prodotto, ordinati per data di consegna o di ordine a scelta; ogni pezzo ha la sua riga; persona, confezione e stato si cambiano da qui; tempo macchina, grammi necessari e avviso se il filamento non basta |
 | **Prodotti** | Catalogo con **foto** (più foto per prodotto, copertina, ridimensionate in automatico), colori disponibili, costo dettagliato per colore, margine e pezzi venduti |
-| **Filamenti** | Costo bobina, costo al grammo, **scorte di magazzino** che si scalano da sole quando un pezzo viene segnato come stampato, "+ Bobina" per ricaricare |
+| **Filamenti** | Costo bobina, costo al grammo, **di chi è** il filamento, **scorte di magazzino** che si scalano da sole quando un pezzo viene segnato come stampato, "+ Bobina" per ricaricare |
 | **Clienti** | Riepilogo per cliente ricavato dagli ordini: speso, guadagno, da incassare |
 | **Impostazioni** | Costo luce e manutenzione al minuto, confezione predefinita, chi stampa, membri del team |
 | **Ripartizione** | Spese di filamento, luce e manutenzione per Claudio e Giacomo, quota del guadagno comune e totale spettante a ciascuno |
-| **Bobine** | Chi ha pagato ogni bobina, filamento usato da ciascuno, saldo e rimborsi tra le persone del team |
+| **Bobine** | Chi ha stampato con il filamento di un altro, saldo e rimborsi tra le persone del team |
 
 ### Ripartizione dei guadagni
 
@@ -37,21 +37,20 @@ con le tariffe attuali e confrontato con il costo unitario registrato. Le differ
 mancanti sono segnalati. Il dettaglio può essere corretto e salvato dalla pagina Ripartizione
 mantenendo invariato il costo già registrato.
 
-### Bobine: chi paga e chi consuma
+### Bobine: chi usa il filamento dell'altro, glielo paga
 
-Ogni acquisto di bobine registra chi l'ha pagato ("+ Bobina" in **Filamenti** o la pagina **Bobine**).
-Il filamento usato da ciascuno si conta dai pezzi segnati come stampati, a nome di chi li ha
-stampati (altrimenti di chi li aveva in carico), al prezzo medio pagato per quel filamento.
-Saldo = bobine pagate + rimborsi dati − rimborsi ricevuti − filamento usato: chi è in negativo
-ha usato filamento pagato da altri e la pagina indica quanto deve e a chi. I rimborsi registrati
-azzerano il saldo. Contano anche i pezzi stampati di ordini annullati.
+In **Filamenti** ogni filamento può avere un proprietario ("Di chi è": chi ha comprato quelle
+bobine) oppure essere comune. Per ogni pezzo segnato come stampato con il filamento di un altro,
+chi l'ha stampato (altrimenti chi lo aveva in carico) deve al proprietario grammi × costo al grammo
+della scheda filamento. I filamenti comuni e il proprio filamento non creano debiti.
+La pagina **Bobine** mostra il saldo, il dettaglio per filamento e i rimborsi registrati, che
+azzerano il saldo. "Conta dal" esclude gli ordini (per data dell'ordine) e i rimborsi precedenti.
+Contano anche i pezzi stampati di ordini annullati. Il valore usa il prezzo attuale della scheda:
+se cambia, cambia anche il valore dei consumi passati di quel filamento.
 
 Questa pagina completa **Ripartizione**, che rimborsa a chi stampa le spese di stampa dando per
-scontato che abbia pagato lui il filamento: se ha usato una bobina pagata da un altro, il saldo
-delle bobine lo riporta a chi l'ha pagata.
-
-Al primo uso conviene impostare "Conta dal" e registrare le bobine già in magazzino togliendo la
-spunta "Aggiungi al magazzino", così le scorte non raddoppiano.
+scontato che il filamento sia suo: se ha usato quello di un altro, il saldo delle bobine lo
+riporta al proprietario.
 
 ### Formule di costo (come nel foglio Excel)
 

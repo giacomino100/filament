@@ -6,7 +6,7 @@ import {
 import { db } from './firebase'
 import {
   DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type ItemTarget, type Order, type OrderItem, type Product,
-  type Settings, type SpoolPurchase, type SpoolRefund, type UnitCostBreakdown,
+  type Settings, type SpoolRefund, type UnitCostBreakdown,
 } from './types'
 import { mergeItems, orderStatus, orderTotals, sumCostParts, withItemPackaging } from './lib/calc'
 import { deletePhotoFile } from './lib/photos'
@@ -17,7 +17,6 @@ interface Data {
   filaments: Filament[]
   products: Product[]
   orders: Order[]
-  purchases: SpoolPurchase[]
   refunds: SpoolRefund[]
   settings: Settings
   filamentById: Map<string, Filament>
@@ -40,7 +39,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [filaments, setFilaments] = useState<Filament[] | null>(null)
   const [products, setProducts] = useState<Product[] | null>(null)
   const [orders, setOrders] = useState<Order[] | null>(null)
-  const [purchases, setPurchases] = useState<SpoolPurchase[] | null>(null)
   const [refunds, setRefunds] = useState<SpoolRefund[] | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [error, setError] = useState('')
@@ -57,8 +55,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setProducts(s.docs.map((d) => ({ photos: [], filamentIds: [], notes: '', active: true, id: d.id, ...d.data() }) as unknown as Product)), fail('products')),
       onSnapshot(query(collection(db, 'orders'), orderBy('date', 'desc')), (s) =>
         setOrders(s.docs.map((d) => withStatus({ id: d.id, ...d.data() } as Order))), fail('orders')),
-      onSnapshot(query(collection(db, 'purchases'), orderBy('date', 'desc')), (s) =>
-        setPurchases(s.docs.map((d) => ({ id: d.id, ...d.data() }) as SpoolPurchase)), fail('purchases')),
       onSnapshot(query(collection(db, 'refunds'), orderBy('date', 'desc')), (s) =>
         setRefunds(s.docs.map((d) => ({ id: d.id, ...d.data() }) as SpoolRefund)), fail('refunds')),
       onSnapshot(doc(db, 'settings', 'app'), (s) => setSettings({ ...DEFAULT_SETTINGS, ...(s.data() as Partial<Settings>) }), fail('settings')),
@@ -70,18 +66,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const f = filaments ?? []
     const p = products ?? []
     return {
-      loading: !filaments || !products || !orders || !purchases || !refunds,
+      loading: !filaments || !products || !orders || !refunds,
       error,
       filaments: f,
       products: p,
       orders: orders ?? [],
-      purchases: purchases ?? [],
       refunds: refunds ?? [],
       settings,
       filamentById: new Map(f.map((x) => [x.id, x])),
       productById: new Map(p.map((x) => [x.id, x])),
     }
-  }, [filaments, products, orders, purchases, refunds, settings, error])
+  }, [filaments, products, orders, refunds, settings, error])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
@@ -100,7 +95,8 @@ const clean = <T extends object>(o: T) =>
 export const newId = (col: string) => doc(collection(db, col)).id
 
 export async function saveFilament({ id, ...data }: Filament) {
-  await setDoc(doc(db, 'filaments', id || newId('filaments')), clean(data), { merge: true })
+  // senza proprietario il campo va tolto (il merge lo lascerebbe)
+  await setDoc(doc(db, 'filaments', id || newId('filaments')), { ...clean(data), owner: data.owner || deleteField() }, { merge: true })
 }
 export const deleteFilament = (id: string) => deleteDoc(doc(db, 'filaments', id))
 
@@ -215,33 +211,7 @@ export async function setItemsState(targets: ItemTarget[], state: ItemState, mak
   await batch.commit()
 }
 
-/* ------------------------------------------------- ripartizione bobine */
-
-/** Grammi che un acquisto ha aggiunto alle scorte, per filamento */
-const purchaseStock = (p?: Pick<SpoolPurchase, 'filamentId' | 'grams' | 'addedToStock'>) =>
-  p?.addedToStock && p.filamentId ? [[p.filamentId, p.grams] as const] : []
-
-/**
- * Crea o modifica un acquisto di bobine. Se l'acquisto aggiunge i grammi alle scorte,
- * in modifica le scorte vengono riallineate (grammi o filamento cambiati, spunta tolta).
- */
-export async function savePurchase({ id, ...data }: SpoolPurchase, previous?: SpoolPurchase) {
-  const batch = writeBatch(db)
-  batch.set(doc(db, 'purchases', id || newId('purchases')), { ...clean(data), notes: data.notes ?? deleteField() }, { merge: true })
-  const delta = new Map<string, number>()
-  for (const [fid, g] of purchaseStock(previous)) delta.set(fid, (delta.get(fid) ?? 0) - g)
-  for (const [fid, g] of purchaseStock(data)) delta.set(fid, (delta.get(fid) ?? 0) + g)
-  for (const [fid, g] of delta) if (g) batch.update(doc(db, 'filaments', fid), { stockG: increment(g) })
-  await batch.commit()
-}
-
-/** Elimina un acquisto e toglie dalle scorte i grammi che aveva aggiunto */
-export async function deletePurchase(p: SpoolPurchase) {
-  const batch = writeBatch(db)
-  batch.delete(doc(db, 'purchases', p.id))
-  for (const [fid, g] of purchaseStock(p)) batch.update(doc(db, 'filaments', fid), { stockG: increment(-g) })
-  await batch.commit()
-}
+/* ------------------------------------------------------- bobine */
 
 export const saveRefund = ({ id, ...data }: SpoolRefund) =>
   setDoc(doc(db, 'refunds', id || newId('refunds')), { ...clean(data), notes: data.notes ?? deleteField() }, { merge: true })

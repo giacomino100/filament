@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
+import { increment, doc, updateDoc } from 'firebase/firestore'
+import { db } from '../firebase'
 import { deleteFilament, saveFilament, useData } from '../data'
 import { costPerGram, isOpen } from '../lib/calc'
 import { fmtEur, fmtGrams, fmtNum } from '../lib/format'
 import type { Filament } from '../types'
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, confirmAsk, guessHex } from '../components/ui'
-import { PurchaseForm } from '../components/costSplitForms'
+import { PersonChip } from '../components/people'
 
 export default function Filaments() {
   const { filaments, orders, products, settings } = useData()
   const [editing, setEditing] = useState<Filament | null>(null)
-  const [buying, setBuying] = useState<string | null>(null)
 
   const usage = useMemo(() => {
     const m = new Map<string, { used: number; needed: number }>()
@@ -26,18 +27,20 @@ export default function Filaments() {
   }, [orders])
 
   const blank: Filament = { id: '', name: '', spoolCost: 0, spoolWeightG: 1000, stockG: 1000 }
+  const addSpool = (f: Filament) => updateDoc(doc(db, 'filaments', f.id), { stockG: increment(f.spoolWeightG) })
 
   return (
     <>
-      <PageHeader title="Filamenti" subtitle="Costi e scorte di magazzino. Le scorte si scalano da sole quando segni un pezzo come stampato."
+      <PageHeader title="Filamenti" subtitle="Costi, scorte di magazzino e di chi è ogni filamento. Le scorte si scalano da sole quando segni un pezzo come stampato."
         actions={<Button onClick={() => setEditing(blank)}>+ Nuovo filamento</Button>} />
 
       {filaments.length === 0 ? <Empty>Nessun filamento.</Empty> : (
         <div className="card overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="w-full min-w-[820px] text-sm">
             <thead className="border-b border-stone-200 text-left text-xs text-stone-500">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Colore</th>
+                <th className="px-4 py-2.5 font-medium">Di chi è</th>
                 <th className="px-4 py-2.5 text-right font-medium">Bobina</th>
                 <th className="px-4 py-2.5 text-right font-medium">€ / g</th>
                 <th className="px-4 py-2.5 font-medium">Magazzino</th>
@@ -55,6 +58,7 @@ export default function Filaments() {
                 return (
                   <tr key={f.id} className="hover:bg-stone-50">
                     <td className="px-4 py-2.5"><ColorChip filament={f} /></td>
+                    <td className="px-4 py-2.5">{f.owner ? <PersonChip name={f.owner} size="sm" /> : <span className="text-xs text-stone-500">Comune</span>}</td>
                     <td className="px-4 py-2.5 text-right tabular">{fmtEur(f.spoolCost)} <span className="text-stone-400">/ {fmtGrams(f.spoolWeightG)}</span></td>
                     <td className="px-4 py-2.5 text-right tabular">{fmtNum(costPerGram(f) * 100)} ¢</td>
                     <td className="px-4 py-2.5">
@@ -68,7 +72,7 @@ export default function Filaments() {
                     <td className="px-4 py-2.5 text-right tabular text-stone-600">{fmtGrams(u.used)}</td>
                     <td className={`px-4 py-2.5 text-right tabular ${short ? 'font-medium text-amber-700' : 'text-stone-600'}`}>{short && '⚠ '}{fmtGrams(u.needed)}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right">
-                      <Button size="sm" variant="secondary" onClick={() => setBuying(f.id)} title="Registra l'acquisto di una bobina: chi l'ha pagata e i grammi da aggiungere alle scorte">+ Bobina</Button>
+                      <Button size="sm" variant="secondary" onClick={() => addSpool(f)} title="Aggiungi una bobina alle scorte">+ Bobina</Button>
                       <Button size="sm" variant="ghost" onClick={() => setEditing(f)}>Modifica</Button>
                     </td>
                   </tr>
@@ -78,13 +82,14 @@ export default function Filaments() {
           </table>
         </div>
       )}
-      {buying && <PurchaseForm filamentId={buying} onClose={() => setBuying(null)} />}
       {editing && <FilamentForm initial={editing} inUse={products.some((p) => p.filamentIds.includes(editing.id))} onClose={() => setEditing(null)} />}
     </>
   )
 }
 
 function FilamentForm({ initial, inUse, onClose }: { initial: Filament; inUse: boolean; onClose: () => void }) {
+  const { settings } = useData()
+  const owners = initial.owner && !settings.makers.includes(initial.owner) ? [...settings.makers, initial.owner] : settings.makers
   const [f, setF] = useState<Filament>({ ...initial, hex: initial.hex || guessHex(initial.name) })
   const [error, setError] = useState('')
   const n = (v: string) => Number(v.replace(',', '.')) || 0
@@ -118,6 +123,12 @@ function FilamentForm({ initial, inUse, onClose }: { initial: Filament; inUse: b
         <Field label="Peso bobina (g)"><input className="input" inputMode="decimal" value={f.spoolWeightG || ''} onChange={(e) => setF({ ...f, spoolWeightG: n(e.target.value) })} /></Field>
         <Field label="In magazzino (g)" hint="Grammi rimasti, sommando tutte le bobine"><input className="input" inputMode="decimal" value={f.stockG} onChange={(e) => setF({ ...f, stockG: n(e.target.value) })} /></Field>
         <Field label="Costo al grammo"><div className="input bg-stone-50 tabular">{fmtEur(costPerGram(f))}</div></Field>
+        <Field label="Di chi è" className="col-span-2" hint="Chi ha comprato queste bobine. Chi stampa con il filamento di un altro glielo paga (pagina Bobine).">
+          <select className="input" value={f.owner ?? ''} onChange={(e) => setF({ ...f, owner: e.target.value || undefined })}>
+            <option value="">Comune: non crea debiti</option>
+            {owners.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </Field>
         <Field label="Note" className="col-span-2"><input className="input" value={f.notes ?? ''} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Marca, materiale (PLA, PETG…), temperatura" /></Field>
       </div>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}

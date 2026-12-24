@@ -9,6 +9,8 @@ export interface Filament {
   spoolWeightG: number
   /** Grammi ancora disponibili in magazzino */
   stockG: number
+  /** Di chi è il filamento (chi ha comprato le bobine). Vuoto = comune */
+  owner?: string
   /** Colore per i badge (facoltativo) */
   hex?: string
   notes?: string
@@ -95,24 +97,7 @@ export interface Order {
   updatedAt?: Timestamp
 }
 
-/** Acquisto di filamento: chi l'ha pagato, per ripartire il costo delle bobine */
-export interface SpoolPurchase {
-  id: string
-  date: Timestamp
-  filamentId: string
-  paidBy: string
-  /** Numero di bobine acquistate */
-  spools: number
-  /** Importo pagato in tutto (€) */
-  cost: number
-  /** Grammi acquistati in tutto */
-  grams: number
-  /** I grammi sono stati aggiunti alle scorte: vanno tolti se l'acquisto viene eliminato */
-  addedToStock: boolean
-  notes?: string
-}
-
-/** Rimborso tra persone del team per pareggiare il saldo delle bobine */
+/** Rimborso tra persone del team per pareggiare il saldo delle bobine (pagina Bobine) */
 export interface SpoolRefund {
   id: string
   date: Timestamp
@@ -130,7 +115,7 @@ export interface Settings {
   lowStockG: number
   /** email dell'account Google → nome nel team (per "I miei") */
   memberMakers: Record<string, string>
-  /** Data (AAAA-MM-GG) da cui conta la ripartizione delle bobine; vuota = da sempre */
+  /** Data (AAAA-MM-GG) da cui contano i consumi della pagina Bobine; vuota = da sempre */
   costSplitFrom: string
 }
 
