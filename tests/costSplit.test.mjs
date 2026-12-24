@@ -5,7 +5,7 @@ import { splitCosts } from '../src/lib/split.ts'
 const d = (s) => new Date(s + 'T12:00:00')
 const pla = { id: 'pla', spoolCost: 20, spoolWeightG: 1000 }
 const printed = (grams, qty, printedBy, extra = {}) => ({ filamentId: 'pla', grams, qty, printed: true, printedBy, ...extra })
-const base = { filaments: [pla], people: ['Giacomo', 'Claudio'], settlements: [] }
+const base = { filaments: [pla], people: ['Giacomo', 'Claudio'], refunds: [] }
 const byName = (r, n) => r.people.find((p) => p.name === n)
 
 test('chi consuma più di quanto ha pagato deve la differenza', () => {
@@ -43,7 +43,7 @@ test('i rimborsi azzerano il saldo', () => {
     ...base,
     purchases: [{ date: d('2026-01-01'), filamentId: 'pla', paidBy: 'Giacomo', cost: 20, grams: 1000 }],
     orders: [{ date: d('2026-02-01'), items: [printed(500, 1, 'Claudio')] }],
-    settlements: [{ date: d('2026-02-10'), from: 'Claudio', to: 'Giacomo', amount: 10 }],
+    refunds: [{ date: d('2026-02-10'), from: 'Claudio', to: 'Giacomo', amount: 10 }],
   })
   assert.equal(byName(r, 'Claudio').balance, 0)
   assert.equal(byName(r, 'Giacomo').balance, 10)

@@ -1,4 +1,4 @@
-import type { Filament, Order, OrderItem, OrderStatus, Product, Settings } from '../types'
+import type { Filament, Order, OrderItem, OrderStatus, Product, Settings, UnitCostBreakdown } from '../types'
 
 export const costPerGram = (f?: Filament) => (f && f.spoolWeightG > 0 ? f.spoolCost / f.spoolWeightG : 0)
 
@@ -8,6 +8,18 @@ export interface CostBreakdown {
   maintenance: number
   packaging: number
   total: number
+}
+
+export const sumCostParts = (p: UnitCostBreakdown) => p.filament + p.energy + p.maintenance + p.packaging
+
+/** Cambia solo la confezione, mantenendo i costi storici delle altre voci. */
+export function withItemPackaging(i: OrderItem, packaging: boolean, packagingCost: number): OrderItem {
+  if (i.packaging === packaging) return i
+  if (i.costBreakdown) {
+    const costBreakdown = { ...i.costBreakdown, packaging: packaging ? packagingCost : 0 }
+    return { ...i, packaging, costBreakdown, unitCost: sumCostParts(costBreakdown) }
+  }
+  return { ...i, packaging, unitCost: Math.max(0, i.unitCost + (packaging ? packagingCost : -packagingCost)) }
 }
 
 /** Stesse formule del foglio "Prezzario" */
@@ -28,6 +40,74 @@ export const itemTotal = (i: OrderItem) => i.qty * i.unitPrice
 export const itemCost = (i: OrderItem) => i.qty * i.unitCost
 
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+
+/** Ricostruisce le voci storiche con le tariffe disponibili e le confronta con il costo salvato. */
+export function itemCostDetails(i: OrderItem, filaments: Map<string, Filament>, products: Map<string, Product>, settings: Settings) {
+  const f = filaments.get(i.filamentId)
+  const { filament, energy, maintenance, packaging } = productCost({
+    grams: i.grams, printMinutes: i.printMinutes, packagingCost: products.get(i.productId)?.packagingCost ?? 0,
+  }, f, settings, i.packaging)
+  const parts = i.costBreakdown ?? { filament, energy, maintenance, packaging }
+  const difference = i.unitCost - sumCostParts(parts)
+  const missingRates = !i.costBreakdown && ((i.grams > 0 && (!f || f.spoolWeightG <= 0))
+    || (i.packaging && !products.has(i.productId)))
+  const estimated = missingRates || Math.abs(difference) > 0.000001
+  return { parts, difference, estimated, reconstructed: !i.costBreakdown && !estimated }
+}
+
+/** Ripartisce i costi per stampatore e il margine comune in centesimi. */
+export function settlementReport(
+  orders: Order[], filaments: Map<string, Filament>, products: Map<string, Product>, settings: Settings,
+  makers: readonly [string, string],
+) {
+  const personal = makers.map((name) => ({ name, filament: 0, energy: 0, maintenance: 0 }))
+  const rows: {
+    order: Order; index: number; item: OrderItem; maker: string; person: number; parts: UnitCostBreakdown;
+    estimated: boolean; reconstructed: boolean; difference: number; makerInferred: boolean
+  }[] = []
+  let revenue = 0, cost = 0, packaging = 0, unassigned = 0, detailedCost = 0
+  const nameKey = (s: string) => s.trim().toLocaleLowerCase('it-IT')
+  for (const order of orders) {
+    if (!counts(order)) continue
+    revenue += order.total
+    cost += order.cost
+    for (const [index, item] of order.items.entries()) {
+      const maker = item.printedBy || item.assignee || ''
+      const person = makers.findIndex((name) => nameKey(name) === nameKey(maker))
+      const { parts, estimated, reconstructed, difference } = itemCostDetails(item, filaments, products, settings)
+      const qty = item.qty
+      detailedCost += sumCostParts(parts) * qty
+      packaging += parts.packaging * qty
+      if (person >= 0) {
+        personal[person].filament += parts.filament * qty
+        personal[person].energy += parts.energy * qty
+        personal[person].maintenance += parts.maintenance * qty
+      } else unassigned += (parts.filament + parts.energy + parts.maintenance) * qty
+      const makerInferred = !item.printedBy && !!item.assignee && (item.printed || order.status === 'pronto' || order.status === 'consegnato')
+      rows.push({ order, index, item, maker, person, parts, estimated, reconstructed, difference, makerInferred })
+    }
+  }
+  const cents = (n: number) => Math.round((n + Number.EPSILON) * 100)
+  const revenueCents = cents(revenue), costCents = cents(cost)
+  const profitCents = revenueCents - costCents
+  const firstShare = Math.floor(profitCents / 2)
+  const shares = [firstShare, profitCents - firstShare]
+  const people = personal.map((p, index) => {
+    const filament = cents(p.filament), energy = cents(p.energy), maintenance = cents(p.maintenance)
+    const expenses = filament + energy + maintenance
+    return { name: p.name, filament: filament / 100, energy: energy / 100, maintenance: maintenance / 100,
+      expenses: expenses / 100, share: shares[index] / 100, payout: (expenses + shares[index]) / 100 }
+  })
+  const reserveCents = costCents - personal.reduce((n, p) => n + cents(p.filament) + cents(p.energy) + cents(p.maintenance), 0)
+  const packagingCents = cents(packaging), unassignedCents = cents(unassigned)
+  const historicalCents = cents(cost - detailedCost)
+  return {
+    rows, people, revenue: revenueCents / 100, cost: costCents / 100, profit: profitCents / 100,
+    reserve: reserveCents / 100, packaging: packagingCents / 100, unassigned: unassignedCents / 100,
+    historicalDifference: historicalCents / 100,
+    rounding: (reserveCents - packagingCents - unassignedCents - historicalCents) / 100,
+  }
+}
 
 /** Il campo vuoto usa il prezzo calcolato. `null` indica un importo non valido. */
 export function parseAgreedTotal(value: string): number | undefined | null {
@@ -78,7 +158,7 @@ export function orderStatus(current: OrderStatus, items: OrderItem[]): OrderStat
 export function mergeItems(items: OrderItem[]): OrderItem[] {
   const key = (i: OrderItem) => JSON.stringify([
     i.productId, i.name, i.format, i.filamentId, i.color, i.unitPrice, i.packaging, i.grams, i.printMinutes,
-    i.unitCost.toFixed(6), i.printed, !!i.printing, i.printedBy ?? '', i.assignee ?? '',
+    i.unitCost.toFixed(6), i.costBreakdown ?? null, i.printed, !!i.printing, i.printedBy ?? '', i.assignee ?? '',
   ])
   const merged = new Map<string, OrderItem>()
   for (const i of items) {

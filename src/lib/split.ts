@@ -18,7 +18,7 @@ type SplitItem = Pick<OrderItem, 'filamentId' | 'grams' | 'qty' | 'printed' | 'p
 export interface SplitInput {
   orders: { date: Date; items: SplitItem[] }[]
   purchases: { date: Date; filamentId: string; paidBy: string; cost: number; grams: number }[]
-  settlements: { date: Date; from: string; to: string; amount: number }[]
+  refunds: { date: Date; from: string; to: string; amount: number }[]
   filaments: Pick<Filament, 'id' | 'spoolCost' | 'spoolWeightG'>[]
   /** Persone del team, nell'ordine in cui mostrarle */
   people: string[]
@@ -59,7 +59,7 @@ export interface CostSplit {
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100)
 const money = (n: number) => cents(n) / 100
 
-export function splitCosts({ orders, purchases, settlements, filaments, people, from }: SplitInput): CostSplit {
+export function splitCosts({ orders, purchases, refunds, filaments, people, from }: SplitInput): CostSplit {
   const since = from?.getTime() ?? -Infinity
   const inRange = <T extends { date: Date }>(l: T[]) => l.filter((x) => x.date.getTime() >= since)
   const buys = inRange(purchases)
@@ -105,7 +105,7 @@ export function splitCosts({ orders, purchases, settlements, filaments, people, 
     }
   }
 
-  for (const s of inRange(settlements)) {
+  for (const s of inRange(refunds)) {
     person(s.from).sent += s.amount
     person(s.to).received += s.amount
   }

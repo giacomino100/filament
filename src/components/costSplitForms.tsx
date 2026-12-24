@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Timestamp } from 'firebase/firestore'
-import { deletePurchase, deleteSettlement, savePurchase, saveSettlement, useData } from '../data'
+import { deletePurchase, deleteRefund, savePurchase, saveRefund, useData } from '../data'
 import { useMe } from '../me'
 import { toInputDate } from '../lib/format'
-import type { Settlement, SpoolPurchase } from '../types'
+import type { SpoolPurchase, SpoolRefund } from '../types'
 import { Button, Field, Modal } from './ui'
 import { useConfirm } from './confirm'
 
@@ -117,7 +117,7 @@ export function PurchaseForm({ initial, filamentId, onClose }: { initial?: Spool
 }
 
 /** Rimborso tra due persone: nuovo (eventualmente già compilato) o esistente */
-export function SettlementForm({ initial, onClose }: { initial?: Partial<Settlement>; onClose: () => void }) {
+export function RefundForm({ initial, onClose }: { initial?: Partial<SpoolRefund>; onClose: () => void }) {
   const { settings } = useData()
   const confirm = useConfirm()
   const [from, setFrom] = useState(initial?.from ?? '')
@@ -137,7 +137,7 @@ export function SettlementForm({ initial, onClose }: { initial?: Partial<Settlem
     if (!date) return setError('Inserisci la data')
     setBusy(true)
     try {
-      await saveSettlement({ id: initial?.id ?? '', from, to, amount: Math.round(a * 100) / 100, date: toTimestamp(date), notes: notes.trim() || undefined })
+      await saveRefund({ id: initial?.id ?? '', from, to, amount: Math.round(a * 100) / 100, date: toTimestamp(date), notes: notes.trim() || undefined })
       onClose()
     } catch (e) {
       setError(`Salvataggio non riuscito: ${(e as Error).message}`)
@@ -148,7 +148,7 @@ export function SettlementForm({ initial, onClose }: { initial?: Partial<Settlem
   const remove = async () => {
     if (!initial?.id) return
     if (!(await confirm({ title: 'Eliminare il rimborso?', confirmLabel: 'Elimina', danger: true }))) return
-    await deleteSettlement(initial.id)
+    await deleteRefund(initial.id)
     onClose()
   }
 

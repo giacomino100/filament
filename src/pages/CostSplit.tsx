@@ -1,42 +1,43 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { saveSettings, useData } from '../data'
 import { splitCosts } from '../lib/split'
 import { fmtDate, fmtEur, fmtGrams } from '../lib/format'
-import type { Settlement, SpoolPurchase } from '../types'
+import type { SpoolPurchase, SpoolRefund } from '../types'
 import { Button, ColorChip, Empty, Field, PageHeader } from '../components/ui'
 import { PersonChip } from '../components/people'
-import { PurchaseForm, SettlementForm } from '../components/costSplitForms'
+import { PurchaseForm, RefundForm } from '../components/costSplitForms'
 
-type Row = { kind: 'purchase'; date: Date; p: SpoolPurchase } | { kind: 'settlement'; date: Date; s: Settlement }
+type Row = { kind: 'purchase'; date: Date; p: SpoolPurchase } | { kind: 'refund'; date: Date; s: SpoolRefund }
 
 export default function CostSplit() {
-  const { orders, purchases, settlements, filaments, filamentById, settings } = useData()
+  const { orders, purchases, refunds, filaments, filamentById, settings } = useData()
   const [purchase, setPurchase] = useState<SpoolPurchase | 'new' | null>(null)
-  const [settlement, setSettlement] = useState<Partial<Settlement> | null>(null)
+  const [refund, setRefund] = useState<Partial<SpoolRefund> | null>(null)
 
   const from = useMemo(() => (settings.costSplitFrom ? new Date(settings.costSplitFrom + 'T00:00:00') : undefined), [settings.costSplitFrom])
   const split = useMemo(() => splitCosts({
     orders: orders.map((o) => ({ date: o.date.toDate(), items: o.items })),
     purchases: purchases.map((p) => ({ ...p, date: p.date.toDate() })),
-    settlements: settlements.map((s) => ({ ...s, date: s.date.toDate() })),
+    refunds: refunds.map((s) => ({ ...s, date: s.date.toDate() })),
     filaments,
     people: settings.makers,
     from,
-  }), [orders, purchases, settlements, filaments, settings.makers, from])
+  }), [orders, purchases, refunds, filaments, settings.makers, from])
 
   const rows = useMemo<Row[]>(() => [
     ...purchases.map((p) => ({ kind: 'purchase' as const, date: p.date.toDate(), p })),
-    ...settlements.map((s) => ({ kind: 'settlement' as const, date: s.date.toDate(), s })),
-  ].sort((a, b) => b.date.getTime() - a.date.getTime()), [purchases, settlements])
+    ...refunds.map((s) => ({ kind: 'refund' as const, date: s.date.toDate(), s })),
+  ].sort((a, b) => b.date.getTime() - a.date.getTime()), [purchases, refunds])
 
   const counted = (d: Date) => !from || d >= from
 
   return (
     <>
-      <PageHeader title="Ripartizione bobine"
-        subtitle="Chi ha pagato le bobine e chi ha usato il filamento. Il consumo si conta dai pezzi segnati come stampati, a nome di chi li ha stampati."
+      <PageHeader title="Bobine"
+        subtitle={<>Chi ha pagato le bobine e chi ha usato il filamento, a nome di chi ha stampato i pezzi. Per dividere gli incassi c'è <Link to="/ripartizione" className="underline">Ripartizione guadagni</Link>.</>}
         actions={<>
-          <Button variant="secondary" onClick={() => setSettlement({})}>+ Rimborso</Button>
+          <Button variant="secondary" onClick={() => setRefund({})}>+ Rimborso</Button>
           <Button onClick={() => setPurchase('new')} disabled={!filaments.length}>+ Acquisto bobina</Button>
         </>} />
 
@@ -48,7 +49,7 @@ export default function CostSplit() {
               {split.transfers.map((t) => (
                 <li key={`${t.from}>${t.to}`} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
                   <PersonChip name={t.from} /> deve <b className="tabular text-base">{fmtEur(t.amount)}</b> a <PersonChip name={t.to} />
-                  <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setSettlement({ from: t.from, to: t.to, amount: t.amount })}>
+                  <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setRefund({ from: t.from, to: t.to, amount: t.amount })}>
                     Registra rimborso
                   </Button>
                 </li>
@@ -154,7 +155,7 @@ export default function CostSplit() {
                         <span className="inline-flex items-center gap-1"><PersonChip name={r.s.from} size="sm" /> → <PersonChip name={r.s.to} size="sm" /></span>
                       </td>
                       <td className="px-4 py-2.5 text-right font-medium tabular">{fmtEur(r.s.amount)}</td>
-                      <td className="px-4 py-2.5 text-right"><Button size="sm" variant="ghost" onClick={() => setSettlement(r.s)}>Modifica</Button></td>
+                      <td className="px-4 py-2.5 text-right"><Button size="sm" variant="ghost" onClick={() => setRefund(r.s)}>Modifica</Button></td>
                     </>
                   )}
                 </tr>
@@ -166,7 +167,7 @@ export default function CostSplit() {
       {from && rows.some((r) => !counted(r.date)) && <p className="mt-2 text-xs text-stone-500">I movimenti in grigio sono prima del {fmtDate(from)} e non contano.</p>}
 
       {purchase && <PurchaseForm initial={purchase === 'new' ? undefined : purchase} onClose={() => setPurchase(null)} />}
-      {settlement && <SettlementForm initial={settlement} onClose={() => setSettlement(null)} />}
+      {refund && <RefundForm initial={refund} onClose={() => setRefund(null)} />}
     </>
   )
 }

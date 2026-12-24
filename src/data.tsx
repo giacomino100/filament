@@ -6,9 +6,9 @@ import {
 import { db } from './firebase'
 import {
   DEFAULT_SETTINGS, itemState, type Filament, type ItemState, type ItemTarget, type Order, type OrderItem, type Product,
-  type Settings, type Settlement, type SpoolPurchase,
+  type Settings, type SpoolPurchase, type SpoolRefund, type UnitCostBreakdown,
 } from './types'
-import { mergeItems, orderStatus, orderTotals } from './lib/calc'
+import { mergeItems, orderStatus, orderTotals, sumCostParts, withItemPackaging } from './lib/calc'
 import { deletePhotoFile } from './lib/photos'
 
 interface Data {
@@ -18,7 +18,7 @@ interface Data {
   products: Product[]
   orders: Order[]
   purchases: SpoolPurchase[]
-  settlements: Settlement[]
+  refunds: SpoolRefund[]
   settings: Settings
   filamentById: Map<string, Filament>
   productById: Map<string, Product>
@@ -41,7 +41,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[] | null>(null)
   const [orders, setOrders] = useState<Order[] | null>(null)
   const [purchases, setPurchases] = useState<SpoolPurchase[] | null>(null)
-  const [settlements, setSettlements] = useState<Settlement[] | null>(null)
+  const [refunds, setRefunds] = useState<SpoolRefund[] | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [error, setError] = useState('')
 
@@ -59,8 +59,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setOrders(s.docs.map((d) => withStatus({ id: d.id, ...d.data() } as Order))), fail('orders')),
       onSnapshot(query(collection(db, 'purchases'), orderBy('date', 'desc')), (s) =>
         setPurchases(s.docs.map((d) => ({ id: d.id, ...d.data() }) as SpoolPurchase)), fail('purchases')),
-      onSnapshot(query(collection(db, 'settlements'), orderBy('date', 'desc')), (s) =>
-        setSettlements(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Settlement)), fail('settlements')),
+      onSnapshot(query(collection(db, 'refunds'), orderBy('date', 'desc')), (s) =>
+        setRefunds(s.docs.map((d) => ({ id: d.id, ...d.data() }) as SpoolRefund)), fail('refunds')),
       onSnapshot(doc(db, 'settings', 'app'), (s) => setSettings({ ...DEFAULT_SETTINGS, ...(s.data() as Partial<Settings>) }), fail('settings')),
     ]
     return () => unsubs.forEach((u) => u())
@@ -70,18 +70,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const f = filaments ?? []
     const p = products ?? []
     return {
-      loading: !filaments || !products || !orders || !purchases || !settlements,
+      loading: !filaments || !products || !orders || !purchases || !refunds,
       error,
       filaments: f,
       products: p,
       orders: orders ?? [],
       purchases: purchases ?? [],
-      settlements: settlements ?? [],
+      refunds: refunds ?? [],
       settings,
       filamentById: new Map(f.map((x) => [x.id, x])),
       productById: new Map(p.map((x) => [x.id, x])),
     }
-  }, [filaments, products, orders, purchases, settlements, settings, error])
+  }, [filaments, products, orders, purchases, refunds, settings, error])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
@@ -243,9 +243,9 @@ export async function deletePurchase(p: SpoolPurchase) {
   await batch.commit()
 }
 
-export const saveSettlement = ({ id, ...data }: Settlement) =>
-  setDoc(doc(db, 'settlements', id || newId('settlements')), { ...clean(data), notes: data.notes ?? deleteField() }, { merge: true })
-export const deleteSettlement = (id: string) => deleteDoc(doc(db, 'settlements', id))
+export const saveRefund = ({ id, ...data }: SpoolRefund) =>
+  setDoc(doc(db, 'refunds', id || newId('refunds')), { ...clean(data), notes: data.notes ?? deleteField() }, { merge: true })
+export const deleteRefund = (id: string) => deleteDoc(doc(db, 'refunds', id))
 
 /** Salva i parametri senza toccare il collegamento account → nome */
 export const saveSettings = ({ memberMakers: _ignored, ...s }: Settings) =>
@@ -279,8 +279,26 @@ export const setItemAssignee = (order: Order, index: number, assignee: string, q
  * della confezione: il resto resta quello salvato quando è stato creato l'ordine.
  */
 export const setItemPackaging = (order: Order, index: number, packaging: boolean, packagingCost: number, qty?: number) =>
-  changeItem(order, index, (i) => i.packaging === packaging ? i
-    : { ...i, packaging, unitCost: Math.max(0, i.unitCost + (packaging ? packagingCost : -packagingCost)) }, qty)
+  changeItem(order, index, (i) => withItemPackaging(i, packaging, packagingCost), qty)
+
+/** Corregge l'attribuzione usata per il rimborso dello stampatore. */
+export const setItemSettlementMaker = (order: Order, index: number, maker: string) =>
+  updateOrder(order.id, { items: order.items.map((i, k) => {
+    if (k !== index) return i
+    const { printedBy: _printedBy, assignee: _assignee, ...rest } = i
+    if (!maker) return rest
+    return i.printed || order.status === 'pronto' || order.status === 'consegnato'
+      ? { ...rest, printedBy: maker, ...(i.assignee ? { assignee: i.assignee } : {}) }
+      : { ...rest, assignee: maker }
+  }).map(clean) })
+
+/** Il dettaglio storico deve sommare al costo unitario già registrato. */
+export const setItemCostBreakdown = (order: Order, index: number, parts: UnitCostBreakdown) => {
+  const item = order.items[index]
+  if (!item || Object.values(parts).some((n) => !Number.isFinite(n) || n < 0) || Math.abs(sumCostParts(parts) - item.unitCost) > 0.000001)
+    return Promise.reject(new Error('Il dettaglio deve coincidere con il costo unitario registrato.'))
+  return updateOrder(order.id, { items: order.items.map((i, k) => k === index ? { ...i, costBreakdown: parts } : i).map(clean) })
+}
 
 /* ----------------------------------------------------------------- accesso */
 

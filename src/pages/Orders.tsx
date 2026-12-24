@@ -6,7 +6,7 @@ import { useMe } from '../me'
 import { AssigneeSelect, NONE, PersonFilter, matchesPerson } from '../components/people'
 import { DeliveryLabel, ItemControls } from '../components/orderItem'
 import { usePrintConfirm } from '../components/usePrintConfirm'
-import { isOpen, isReadyForDelivery, orderStatus, orderTotals, parseAgreedTotal, productCost, remainingPrint } from '../lib/calc'
+import { isOpen, isReadyForDelivery, orderStatus, orderTotals, parseAgreedTotal, productCost, remainingPrint, withItemPackaging } from '../lib/calc'
 import { fmtDate, fmtEur, fmtMinutes, norm, toInputDate } from '../lib/format'
 import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderItem, type OrderStatus } from '../types'
 import { Button, ColorChip, Empty, Field, Modal, PageHeader, SearchInput, Segmented, StatusBadge, confirmAsk } from '../components/ui'
@@ -252,13 +252,14 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
     const p = productById.get(productId)!
     const f = filamentById.get(filamentId)
     const packaging = base?.packaging ?? true
+    const { filament, energy, maintenance, packaging: packagingCost, total } = productCost(p, f, settings, packaging)
     return {
       productId, name: p.name, format: p.format, filamentId, color: f?.name ?? '',
       qty: base?.qty ?? 1,
       unitPrice: base?.unitPrice ?? p.price,
       packaging,
       grams: p.grams, printMinutes: p.printMinutes,
-      unitCost: productCost(p, f, settings, packaging).total,
+      unitCost: total, costBreakdown: { filament, energy, maintenance, packaging: packagingCost },
       printed: base?.printed ?? false,
       ...(base?.printing ? { printing: true } : {}),
       ...(base?.printedBy ? { printedBy: base.printedBy } : {}),
@@ -281,7 +282,8 @@ function OrderForm({ initial, onClose }: { initial: Order | null; onClose: () =>
       const fid = p.filamentIds.includes(it.filamentId) ? it.filamentId : p.filamentIds[0] ?? it.filamentId
       return build(p.id, fid, { qty: it.qty, packaging: it.packaging, printed: it.printed, printing: it.printing, printedBy: it.printedBy, assignee: it.assignee })
     }
-    if (ch.filamentId !== undefined || ch.packaging !== undefined) return build(next.productId, next.filamentId, next)
+    if (ch.filamentId !== undefined && ch.filamentId !== it.filamentId) return build(next.productId, next.filamentId, next)
+    if (ch.packaging !== undefined) return withItemPackaging(it, ch.packaging, productById.get(it.productId)?.packagingCost ?? 0)
     return next
   }))
 
