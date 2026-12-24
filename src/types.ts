@@ -87,6 +87,33 @@ export interface Order {
   updatedAt?: Timestamp
 }
 
+/** Acquisto di filamento: chi l'ha pagato, per ripartire il costo delle bobine */
+export interface SpoolPurchase {
+  id: string
+  date: Timestamp
+  filamentId: string
+  paidBy: string
+  /** Numero di bobine acquistate */
+  spools: number
+  /** Importo pagato in tutto (€) */
+  cost: number
+  /** Grammi acquistati in tutto */
+  grams: number
+  /** I grammi sono stati aggiunti alle scorte: vanno tolti se l'acquisto viene eliminato */
+  addedToStock: boolean
+  notes?: string
+}
+
+/** Rimborso tra persone del team per pareggiare il saldo delle bobine */
+export interface Settlement {
+  id: string
+  date: Timestamp
+  from: string
+  to: string
+  amount: number
+  notes?: string
+}
+
 export interface Settings {
   energyCostPerMin: number
   maintenanceCostPerMin: number
@@ -95,6 +122,8 @@ export interface Settings {
   lowStockG: number
   /** email dell'account Google → nome nel team (per "I miei") */
   memberMakers: Record<string, string>
+  /** Data (AAAA-MM-GG) da cui conta la ripartizione delle bobine; vuota = da sempre */
+  costSplitFrom: string
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -104,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   makers: ['Giacomo', 'Claudio'],
   lowStockG: 150,
   memberMakers: {},
+  costSplitFrom: '',
 }
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
